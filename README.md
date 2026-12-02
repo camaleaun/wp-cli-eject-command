@@ -62,7 +62,7 @@ read, unless `--no-bundle --apply`.
 | `--keep-plugins=<slugs>` | Comma-separated plugins to keep as custom code (not verified, not ejected; copied into the bundle). |
 | `--keep-themes=<slugs>` | Same for themes. |
 | `--keep-mu-plugins=<loaders>` | Same for mu-plugin loaders (the `.php` files in `wp-content/mu-plugins`, with or without `.php`), which are external packages by default; a kept loader keeps the folders `--mu-plugin-folders` gives it. Never a folder: naming one is an error. |
-| `--mu-plugin-folders=<pairs>` | Which loader loads each folder in `wp-content/mu-plugins`: `<loader>:<folder>`, several folders separated by `\|`, comma-separated, the loader with or without `.php` (e.g. `acme:acme\|acme-lib,tools.php:tools`). Every folder except Studio's must be given: otherwise the command stops before writing anything and suggests the option. |
+| `--mu-plugin-folders=<pairs>` | Which loader loads each folder in `wp-content/mu-plugins`: `<loader>:<folder>`, several folders separated by `\|`, comma-separated, the loader with or without `.php` (e.g. `acme:acme\|acme-lib,tools.php:tools`). Every folder except Studio's (and the other known ones in the table below) must be given: otherwise the command stops before writing anything and suggests the option. |
 | `--skip-core` | With `--no-bundle`: verify core but never delete it. |
 | `--db` | Load WordPress to read the active plugins, theme and site language, so the blueprint activates them. Off by default: only files are read and no site code runs. |
 | `--php=<x.y>` | PHP version for the blueprint. Defaults to the PHP running the command. |
@@ -154,6 +154,7 @@ path went into the bundle):
 | `wp-content/database/` | the SQLite database |
 | `wp-content/mu-plugins/sqlite-database-integration/` | if `db.php`, `database/` and this are all gone, Studio treats the site as MySQL and never reinstalls SQLite |
 | `wp-content/mu-plugins/99-studio-loader.php` | Studio rewrites it on every start |
+| `wp-content/mu-plugins/sqlite-object-cache/`, `sqlite-object-cache.php` | SQLite Object Cache installed as a mu-plugin (WP-CLI's test environment does it, with the `object-cache.php` drop-in) |
 | `AGENTS.md`, `CLAUDE.md`, `STUDIO.md`, `.agents/`, `.claude/` | Studio AI instructions and skills |
 
 ### Known differences

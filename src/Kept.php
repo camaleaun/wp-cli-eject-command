@@ -10,17 +10,22 @@ namespace Camaleaun\Eject;
  */
 class Kept {
 
-	/** Studio files: removing them breaks the local site or its AI setup. */
+	/**
+	 * Studio files, and other known files of the local environment: removing them
+	 * breaks the local site or its AI setup. Never packaged nor asked about.
+	 */
 	const STUDIO = array(
-		'wp-content/db.php'                          => 'Studio SQLite drop-in: required for the local site to boot',
-		'wp-content/database'                        => 'Studio SQLite database',
+		'wp-content/db.php'                             => 'Studio SQLite drop-in: required for the local site to boot',
+		'wp-content/database'                           => 'Studio SQLite database',
 		'wp-content/mu-plugins/sqlite-database-integration' => 'Studio SQLite integration: if db.php, database/ and this are all gone, Studio treats the site as MySQL and will not reinstall SQLite',
-		'wp-content/mu-plugins/99-studio-loader.php' => 'Studio mu-plugin loader (Studio rewrites it on every start)',
-		'.agents'                                    => 'Studio AI skills',
-		'.claude'                                    => 'Studio AI skills (links to .agents)',
-		'AGENTS.md'                                  => 'Studio AI instructions',
-		'CLAUDE.md'                                  => 'Studio AI instructions',
-		'STUDIO.md'                                  => 'Studio AI instructions',
+		'wp-content/mu-plugins/99-studio-loader.php'    => 'Studio mu-plugin loader (Studio rewrites it on every start)',
+		'wp-content/mu-plugins/sqlite-object-cache'     => 'SQLite Object Cache as a mu-plugin (the WP-CLI test environment installs it, with the object-cache.php drop-in)',
+		'wp-content/mu-plugins/sqlite-object-cache.php' => 'loader of the SQLite Object Cache mu-plugin (WP-CLI test environment)',
+		'.agents'                                       => 'Studio AI skills',
+		'.claude'                                       => 'Studio AI skills (links to .agents)',
+		'AGENTS.md'                                     => 'Studio AI instructions',
+		'CLAUDE.md'                                     => 'Studio AI instructions',
+		'STUDIO.md'                                     => 'Studio AI instructions',
 	);
 
 	/** wp-content folders of server data that regenerates by itself (Wordfence logs, upgrade leftovers, caches). */
