@@ -10,6 +10,9 @@ class Inventory {
 	/** @var Site */
 	private $site;
 
+	/** @var array<string,string[]> mu-plugin loader file (acme.php) => the folders it loads (--mu-plugin-folders). */
+	private $mu_folder_map = array();
+
 	public function __construct( Site $site ) {
 		$this->site = $site;
 	}
@@ -70,10 +73,32 @@ class Inventory {
 		return $loose;
 	}
 
+	/** @param array<string,string[]> $map Loader file (acme.php) => the folders it loads. */
+	public function map_mu_folders( array $map ) {
+		$this->mu_folder_map = $map;
+	}
+
+	/** @return array<string,string[]> Loader file (acme.php) => the folders it loads. */
+	public function mu_folder_map() {
+		return $this->mu_folder_map;
+	}
+
+	/** @return string[] The folders in mu-plugins/, minus dot folders and Studio's. */
+	public function mu_folders() {
+		$folders = array();
+		foreach ( self::dirs( $this->site->content_dir . '/mu-plugins' ) as $dir ) {
+			if ( ! isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $dir ] ) ) {
+				$folders[] = $dir;
+			}
+		}
+		return $folders;
+	}
+
 	/**
-	 * Single-file mu-plugins with a Plugin Name and a Version header: external
-	 * packages by default (one file, so one zip and one tag per version). Folders,
-	 * their loaders without a version and Studio's files stay in the repo (Kept).
+	 * mu-plugin loaders (top-level .php) with a Plugin Name and a Version header:
+	 * external packages by default, one zip and one tag per version holding the
+	 * file and the folders --mu-plugin-folders gives it. Loaders without a
+	 * version and Studio's files stay in the repo (Kept).
 	 *
 	 * @return Package[] Keyed by slug (the file name without .php).
 	 */
@@ -100,8 +125,11 @@ class Inventory {
 			$package->version = $headers['version'];
 			$package->main    = $name;
 			$package->active  = true; // WordPress always loads them.
-			$package->source  = Package::SOURCE_EXTERNAL;
-			$mu[ $slug ]      = $package;
+			foreach ( isset( $this->mu_folder_map[ $name ] ) ? $this->mu_folder_map[ $name ] : array() as $folder ) {
+				$package->folders[] = $this->site->content_dir . '/mu-plugins/' . $folder;
+			}
+			$package->source = Package::SOURCE_EXTERNAL;
+			$mu[ $slug ]     = $package;
 		}
 		return $mu;
 	}

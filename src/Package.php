@@ -10,7 +10,7 @@ class Package {
 	const TYPE_CORE   = 'core';
 	const TYPE_PLUGIN = 'plugin';
 	const TYPE_THEME  = 'theme';
-	/** A single-file mu-plugin with a Version header (folders stay in the repo, see Kept). */
+	/** A mu-plugin loader file with a Version header, plus the folders --mu-plugin-folders gives it. */
 	const TYPE_MU_PLUGIN = 'mu-plugin';
 
 	/** Downloadable again from wordpress.org: ejected. */
@@ -34,6 +34,8 @@ class Package {
 	public $version = '';
 	/** @var string Absolute directory of the package (ABSPATH for core; the file of a mu-plugin). */
 	public $path;
+	/** @var string[] Absolute paths of the folders a mu-plugin loader loads (--mu-plugin-folders). */
+	public $folders = array();
 	/** @var string Plugin main file relative to the plugins dir, e.g. "akismet/akismet.php". */
 	public $main = '';
 	/** @var string Parent theme slug for child themes. */

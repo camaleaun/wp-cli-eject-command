@@ -56,8 +56,11 @@ class Command {
 	 * [--keep-themes=<slugs>]
 	 * : Comma-separated theme slugs to keep in the repo as custom.
 	 *
-	 * [--keep-mu-plugins=<slugs>]
-	 * : Comma-separated mu-plugins (file name, with or without .php) to keep in the repo. By default a single-file mu-plugin with a Version header is an external package (vendor/mu-plugins/<slug>-<version>.zip, branch vendor/mu-plugin/<slug>); mu-plugin folders, files without a version and Studio's files always stay in the repo.
+	 * [--keep-mu-plugins=<loaders>]
+	 * : Comma-separated mu-plugin loaders (the .php files in wp-content/mu-plugins, with or without .php) to keep in the repo, with the folders --mu-plugin-folders gives them. Never a folder. By default a loader with a Version header is an external package (vendor/mu-plugins/<slug>-<version>.zip, branch vendor/mu-plugin/<slug>); loaders without a version and Studio's files stay in the repo.
+	 *
+	 * [--mu-plugin-folders=<pairs>]
+	 * : Which loader loads each folder in wp-content/mu-plugins (WordPress only loads mu-plugins/*.php): comma-separated <loader>:<folder>, several folders separated by |, the loader with or without .php, e.g. `acme:acme|acme-lib,tools.php:tools`. A loader goes with its folders: packed together, or kept together. Every folder (except Studio's) must be given: a folder without its loader stops the command before anything is written.
 	 *
 	 * [--skip-core]
 	 * : With --no-bundle: verify core but never delete it (the blueprint still pins its version).
@@ -261,11 +264,13 @@ class Command {
 		$core      = $inventory->core();
 		$plugins   = $inventory->plugins();
 		$themes    = $inventory->themes();
-		$mu        = $inventory->mu_plugins();
+		$inventory->map_mu_folders( self::mu_folder_map( $assoc_args, $site ) );
+		self::check_mu_folders( $inventory, $site );
+		$mu      = $inventory->mu_plugins();
+		$kept_mu = self::keep_mu_plugins( $assoc_args, $site, $mu, $inventory->mu_folder_map() );
 
 		$this->mark_custom( $plugins, self::slugs( $assoc_args, 'plugin' ), 'plugin' );
 		$this->mark_custom( $themes, self::slugs( $assoc_args, 'theme' ), 'theme' );
-		$this->mark_custom( $mu, self::slugs( $assoc_args, 'mu-plugin' ), 'mu-plugin' );
 
 		$report   = (bool) Utils\get_flag_value( $assoc_args, 'report', true );
 		$progress = function ( $message ) use ( $json, $report ) {
@@ -314,11 +319,23 @@ class Command {
 			$where = $site->relative( $package->path );
 			if ( Package::SOURCE_CUSTOM === $package->source ) {
 				$kept->add( $where, "custom (--keep-{$package->type}s)", true );
+				foreach ( $package->folders as $folder ) {
+					$kept->add( $site->relative( $folder ), "custom (--keep-{$package->type}s, loaded by {$package->main})", true );
+				}
 			} elseif ( Package::STATUS_ERROR === $package->status() ) {
 				$kept->add( $where ?: '(core)', $package->modified ? count( $package->modified ) . ' modified file(s): ERROR' : 'could not be verified: ERROR' );
 			} elseif ( $package->added && Package::SOURCE_EXTERNAL !== $package->source ) {
 				// An external package's added files go into its zip: only the others are reviewed here.
 				$kept->add( ( $where ?: '(core)' ) . ' (' . count( $package->added ) . ' added file(s))', 'not shipped by wordpress.org: kept, review them' );
+			}
+		}
+
+		// Loaders without a version kept on purpose: they and their folders stay in the repo anyway.
+		$folder_map = $inventory->mu_folder_map();
+		foreach ( $kept_mu as $loader ) {
+			$kept->add( $site->relative( $site->content_dir . '/mu-plugins/' . $loader ), 'custom (--keep-mu-plugins)', true );
+			foreach ( isset( $folder_map[ $loader ] ) ? $folder_map[ $loader ] : array() as $folder ) {
+				$kept->add( $site->relative( $site->content_dir . '/mu-plugins/' . $folder ), "custom (--keep-mu-plugins, loaded by {$loader})", true );
 			}
 		}
 
@@ -407,7 +424,7 @@ class Command {
 		$external_dirs       = array();
 		foreach ( $packages as $package ) {
 			if ( Package::SOURCE_EXTERNAL === $package->source ) {
-				$external_dirs[] = $package->path;
+				$external_dirs[] = $package->folders ? $package->path . ':' . implode( '|', array_map( 'basename', $package->folders ) ) : $package->path;
 			}
 		}
 		$published = array();
@@ -753,7 +770,9 @@ class Command {
 		$zips = array();
 		foreach ( array_merge( array_values( $plugins ), array_values( $themes ), array_values( $mu ) ) as $package ) {
 			if ( Package::SOURCE_EXTERNAL === $package->source && ! $write_zips ) {
-				$kept->add( $site->relative( $package->path ), "external package: published on branch vendor/{$package->type}/{$package->slug}, tag {$package->version} (not in the bundle)" );
+				foreach ( array_merge( array( $package->path ), $package->folders ) as $path ) {
+					$kept->add( $site->relative( $path ), "external package: published on branch vendor/{$package->type}/{$package->slug}, tag {$package->version} (not in the bundle)" );
+				}
 			} elseif ( Package::SOURCE_EXTERNAL === $package->source ) {
 				$relative = trim( $vendor, '/' ) . '/' . $package->type . 's/' . $package->zip_name();
 				$packer->zip_to( $package, $bundle->path( $relative ) );
@@ -904,6 +923,125 @@ class Command {
 			$files[] = ( ! Utils\is_path_absolute( $file ) && ! file_exists( $file ) ) ? $site->root . $file : $file;
 		}
 		return $files;
+	}
+
+	/**
+	 * --mu-plugin-folders: <loader>[.php]:<folder>[|<folder>…], comma-separated. Stops on
+	 * anything that is not a loader and its folders in wp-content/mu-plugins.
+	 *
+	 * @return array<string,string[]> Loader file (acme.php) => its folders.
+	 */
+	private static function mu_folder_map( $assoc_args, Site $site ) {
+		$dir   = $site->content_dir . '/mu-plugins';
+		$where = $site->relative( $dir );
+		$map   = array();
+		$owner = array();
+		foreach ( array_filter( array_map( 'trim', explode( ',', (string) Utils\get_flag_value( $assoc_args, 'mu-plugin-folders', '' ) ) ) ) as $item ) {
+			$parts = explode( ':', $item, 2 );
+			$name  = preg_replace( '/\.php$/i', '', trim( $parts[0] ) );
+			$list  = isset( $parts[1] ) ? array_values( array_filter( array_map( 'trim', explode( '|', str_replace( '/|', '|', rtrim( $parts[1], '/' ) ) ) ) ) ) : array();
+			if ( '' === $name || ! $list || false !== strpos( $name, '/' ) ) {
+				WP_CLI::error( "--mu-plugin-folders={$item}: expected <loader>:<folder>, several folders separated by |, e.g. acme:acme|acme-lib." );
+			}
+			$loader = $name . '.php';
+			if ( isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $loader ] ) ) {
+				WP_CLI::error( "--mu-plugin-folders={$item}: {$loader} is Studio's: Studio's files always stay as they are." );
+			}
+			if ( 'index.php' === $loader || ! is_file( $dir . '/' . $loader ) ) {
+				WP_CLI::error( "--mu-plugin-folders={$item}: no loader {$where}/{$loader}." );
+			}
+			if ( isset( $map[ $loader ] ) ) {
+				WP_CLI::error( "--mu-plugin-folders: {$loader} is given twice; list all its folders once, separated by |." );
+			}
+			foreach ( $list as $folder ) {
+				if ( false !== strpos( $folder, '/' ) || '.' === $folder[0] || ! is_dir( $dir . '/' . $folder ) ) {
+					WP_CLI::error( "--mu-plugin-folders={$item}: no folder {$where}/{$folder} (only the folders right in mu-plugins)." );
+				}
+				if ( isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $folder ] ) ) {
+					WP_CLI::error( "--mu-plugin-folders={$item}: {$folder} is Studio's: Studio's files always stay as they are." );
+				}
+				if ( isset( $owner[ $folder ] ) ) {
+					WP_CLI::error( "--mu-plugin-folders: {$folder} is given to {$owner[ $folder ]} and to {$loader}; a folder goes with one loader." );
+				}
+				$owner[ $folder ] = $loader;
+			}
+			$map[ $loader ] = array_values( array_unique( $list ) );
+		}
+		return $map;
+	}
+
+	/** Every folder in mu-plugins must have its loader in --mu-plugin-folders: nothing is written otherwise. */
+	private static function check_mu_folders( Inventory $inventory, Site $site ) {
+		$mapped = array();
+		foreach ( $inventory->mu_folder_map() as $loader => $folders ) {
+			foreach ( $folders as $folder ) {
+				$mapped[ $folder ] = true;
+			}
+		}
+		$dir     = $site->content_dir . '/mu-plugins';
+		$missing = array();
+		$suggest = array(); // What was given first, then a guess for each missing folder.
+		foreach ( $inventory->mu_folder_map() as $loader => $folders ) {
+			$suggest[ substr( $loader, 0, -4 ) ] = $folders;
+		}
+		foreach ( $inventory->mu_folders() as $folder ) {
+			if ( isset( $mapped[ $folder ] ) ) {
+				continue;
+			}
+			$missing[] = $folder . '/';
+			$loader    = is_file( "{$dir}/{$folder}.php" ) ? $folder : '';
+			foreach ( '' === $loader ? (array) glob( $dir . '/*.php' ) : array() as $file ) {
+				if ( false !== strpos( (string) file_get_contents( $file, false, null, 0, 8192 ), $folder . '/' ) ) {
+					$loader = basename( $file, '.php' );
+					break;
+				}
+			}
+			$loader               = '' === $loader ? '<loader>' : $loader;
+			$suggest[ $loader ][] = $folder;
+		}
+		if ( ! $missing ) {
+			return;
+		}
+		$pairs = array();
+		foreach ( $suggest as $loader => $folders ) {
+			$pairs[] = $loader . ':' . implode( '|', $folders );
+		}
+		WP_CLI::error( $site->relative( $dir ) . ' has folder(s) with no loader given: ' . implode( ', ', $missing ) . '. WordPress only loads mu-plugins/*.php: say which file loads each folder with --mu-plugin-folders=' . implode( ',', $pairs ) . ' (add --keep-mu-plugins=<loader> to keep a loader and its folders in the repo). Nothing was written.' );
+	}
+
+	/**
+	 * --keep-mu-plugins: loaders only (with or without .php). Marks the loaders with a
+	 * version custom; a folder or a Studio file stops the command.
+	 *
+	 * @param Package[]              $mu
+	 * @param array<string,string[]> $map Loader file => its folders (--mu-plugin-folders).
+	 * @return string[] Loader files without a version that were named (kept as custom).
+	 */
+	private static function keep_mu_plugins( $assoc_args, Site $site, array $mu, array $map ) {
+		$dir      = $site->content_dir . '/mu-plugins';
+		$unversed = array();
+		foreach ( self::slugs( $assoc_args, 'mu-plugin' ) as $slug ) {
+			$loader = $slug . '.php';
+			if ( isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $loader ] ) || isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $slug ] ) ) {
+				WP_CLI::error( "--keep-mu-plugins={$slug}: Studio's files always stay as they are." );
+			}
+			if ( isset( $mu[ $slug ] ) ) {
+				$mu[ $slug ]->source = Package::SOURCE_CUSTOM;
+			} elseif ( is_file( $dir . '/' . $loader ) && 'index.php' !== $loader ) {
+				$unversed[] = $loader;
+			} elseif ( is_dir( $dir . '/' . $slug ) ) {
+				$owner = '<loader>';
+				foreach ( $map as $file => $folders ) {
+					if ( in_array( $slug, $folders, true ) ) {
+						$owner = substr( $file, 0, -4 );
+					}
+				}
+				WP_CLI::error( "--keep-mu-plugins={$slug}: {$slug} is a folder. --keep-mu-plugins takes loaders only (the .php files in " . $site->relative( $dir ) . "); give the folder to its loader with --mu-plugin-folders={$owner}:{$slug} and keep the loader with --keep-mu-plugins={$owner}." );
+			} else {
+				WP_CLI::warning( "--keep-mu-plugins={$slug}: no such mu-plugin." );
+			}
+		}
+		return $unversed;
 	}
 
 	/** --keep-plugins / --keep-themes / --keep-mu-plugins (a mu-plugin with or without .php), comma-separated. */

@@ -116,14 +116,28 @@ class Kept {
 			if ( in_array( $entry, self::DROPINS, true ) ) {
 				$this->add( $path, 'drop-in: not in any directory, kept in the repo', true );
 			} elseif ( 'mu-plugins' === $entry ) {
-				// Single-file mu-plugins with a version are packages (external, or custom with --keep-mu-plugins).
+				// Loaders with a version are packages with their folders (external, or custom with --keep-mu-plugins).
 				$packages = array();
 				foreach ( $inventory->mu_plugins() as $package ) {
 					$packages[ $package->main ] = true;
+					foreach ( $package->folders as $folder ) {
+						$packages[ basename( $folder ) ] = true;
+					}
+				}
+				$loaded_by = array();
+				foreach ( $inventory->mu_folder_map() as $loader => $folders ) {
+					foreach ( $folders as $folder ) {
+						$loaded_by[ $folder ] = $loader;
+					}
 				}
 				foreach ( (array) scandir( $this->site->content_dir . '/mu-plugins' ) as $mu ) {
 					$mu_path = $path . '/' . $mu;
-					if ( '.' !== $mu[0] && 'index.php' !== $mu && ! isset( $this->items[ $mu_path ] ) && ! isset( $packages[ $mu ] ) ) {
+					if ( '.' === $mu[0] || 'index.php' === $mu || isset( $this->items[ $mu_path ] ) || isset( $packages[ $mu ] ) ) {
+						continue;
+					}
+					if ( isset( $loaded_by[ $mu ] ) ) {
+						$this->add( $mu_path, "mu-plugin folder loaded by {$loaded_by[ $mu ]} (no Version header): kept in the repo", true );
+					} else {
 						$this->add( $mu_path, 'mu-plugin: not in any directory, kept in the repo', true );
 					}
 				}

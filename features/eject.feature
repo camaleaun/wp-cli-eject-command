@@ -1201,6 +1201,7 @@ Feature: Eject a WordPress site into a blueprint
       exit 1
       """
     And I run `chmod +x bin-ok/npx bin-fail/npx`
+    And an empty vendor/themes directory
 
     When I run `WP_CLI_CACHE_DIR=$PWD/cache PATH=$PWD/bin-ok:$PATH wp --require=deploy/deploy.php restore`
     Then STDOUT should contain:
@@ -1357,6 +1358,312 @@ Feature: Eject a WordPress site into a blueprint
     And STDOUT should not contain:
       """
       no-mail/
+      """
+
+  Scenario: every mu-plugin folder needs its loader, given with --mu-plugin-folders
+    Given an empty directory
+    And WP files
+    And a wp-content/mu-plugins/acme.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Acme
+       * Version: 2.0.0
+       */
+      require __DIR__ . '/acme/inc.php';
+      """
+    And a wp-content/mu-plugins/acme/inc.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/tools.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Tools
+       */
+      require __DIR__ . '/lib/x.php';
+      """
+    And a wp-content/mu-plugins/lib/x.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/99-studio-loader.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/sqlite-database-integration/load.php file:
+      """
+      <?php
+      """
+
+    When I try `wp eject --no-bundle --no-ci`
+    Then STDERR should contain:
+      """
+      has folder(s) with no loader given: acme/, lib/
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+    And STDERR should contain:
+      """
+      --mu-plugin-folders=acme:acme,tools:lib
+      """
+    And STDERR should not contain:
+      """
+      sqlite-database-integration
+      """
+
+    When I try `wp eject --no-bundle --no-ci --keep-mu-plugins=acme`
+    Then STDERR should contain:
+      """
+      no loader given: acme/, lib/
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:acme`
+    Then STDERR should contain:
+      """
+      --mu-plugin-folders=acme:acme,tools:lib
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:acme,tools.php:lib --keep-mu-plugins=lib`
+    Then STDERR should contain:
+      """
+      lib is a folder. --keep-mu-plugins takes loaders only
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+    And STDERR should contain:
+      """
+      --keep-mu-plugins=tools.
+      """
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=nope:acme,tools:lib`
+    Then STDERR should contain:
+      """
+      no loader wp-content/mu-plugins/nope.php
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:nope,tools:lib`
+    Then STDERR should contain:
+      """
+      no folder wp-content/mu-plugins/nope
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders='acme:acme,tools:acme|lib'`
+    Then STDERR should contain:
+      """
+      a folder goes with one loader
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:acme,acme.php:lib`
+    Then STDERR should contain:
+      """
+      acme.php is given twice
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=99-studio-loader:acme,tools:lib`
+    Then STDERR should contain:
+      """
+      Studio's files always stay
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders='acme:acme|sqlite-database-integration,tools:lib'`
+    Then STDERR should contain:
+      """
+      Studio's files always stay
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme,tools:lib`
+    Then STDERR should contain:
+      """
+      expected <loader>:<folder>
+      """
+    And the return code should be 1
+    And the blueprint.json file should not exist
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme.php:acme/,tools:lib`
+    Then the return code should be 0
+
+  @require-bin-git @require-bin-unzip
+  Scenario: a mu-plugin loader and its folders are one package, external or kept
+    Given an empty directory
+    And WP files
+    And a wp-content/mu-plugins/acme.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Acme
+       * Version: 2.0.0
+       */
+      require __DIR__ . '/acme/inc.php';
+      """
+    And a wp-content/mu-plugins/acme/inc.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/tools.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Tools
+       */
+      require __DIR__ . '/lib/x.php';
+      """
+    And a wp-content/mu-plugins/lib/x.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/99-studio-loader.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/sqlite-database-integration/load.php file:
+      """
+      <?php
+      """
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:acme,tools:lib`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/lib	mu-plugin folder loaded by tools.php (no Version header): kept in the repo
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/tools.php	mu-plugin: not in any directory, kept in the repo
+      """
+    And STDOUT should not contain:
+      """
+      wp-content/mu-plugins/acme	
+      """
+    And the return code should be 0
+
+    When I try `wp eject --no-bundle --no-ci --mu-plugin-folders=acme:acme,tools:lib --keep-mu-plugins=acme.php,tools`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/acme	custom (--keep-mu-plugins, loaded by acme.php)
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/acme.php	custom (--keep-mu-plugins)
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/lib	custom (--keep-mu-plugins, loaded by tools.php)
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/tools.php	custom (--keep-mu-plugins)
+      """
+    And the return code should be 0
+
+    When I try `wp eject --no-bundle --git-provider=github --apply --yes --no-git --mu-plugin-folders=acme:acme,tools:lib`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/acme-2.0.0.zip
+      """
+    And the return code should be 0
+    And the wp-content/mu-plugins/acme.php file should not exist
+    And the wp-content/mu-plugins/acme directory should not exist
+    And the wp-content/mu-plugins/tools.php file should exist
+    And the wp-content/mu-plugins/lib/x.php file should exist
+    And the wp-content/mu-plugins/99-studio-loader.php file should exist
+    And the wp-content/mu-plugins/sqlite-database-integration/load.php file should exist
+    And the blueprint.json file should contain:
+      """
+      "path": "/vendor/mu-plugins/acme-2.0.0.zip"
+      """
+
+    When I run `unzip -l wp-content/mu-plugins/acme-2.0.0.zip`
+    Then STDOUT should contain:
+      """
+       acme.php
+      """
+    And STDOUT should contain:
+      """
+       acme/inc.php
+      """
+
+    When I run `wp --require=deploy/deploy.php vendor publish --no-push`
+    And I run `git ls-tree --name-only -r vendor/mu-plugin/acme/2.0.0`
+    Then STDOUT should be:
+      """
+      acme.php
+      acme/inc.php
+      """
+
+    When I run `rm wp-content/mu-plugins/acme-2.0.0.zip && wp --require=deploy/deploy.php vendor fetch`
+    And I run `unzip -l vendor/mu-plugins/acme-2.0.0.zip`
+    Then STDOUT should contain:
+      """
+       acme/inc.php
+      """
+
+  @require-bin-git
+  Scenario: with git, a directory bundle publishes a mu-plugin loader with its folders from the site
+    Given an empty directory
+    And WP files
+    And a wp-content/mu-plugins/acme.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Acme
+       * Version: 2.0.0
+       */
+      require __DIR__ . '/acme/inc.php';
+      """
+    And a wp-content/mu-plugins/acme/inc.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/tools.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: Tools
+       */
+      require __DIR__ . '/lib/x.php';
+      """
+    And a wp-content/mu-plugins/lib/x.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/99-studio-loader.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/sqlite-database-integration/load.php file:
+      """
+      <?php
+      """
+
+    When I try `wp eject --git-provider=github --bundle=repo --mu-plugin-folders=acme:acme,tools:lib`
+    Then the return code should be 0
+    And the repo/wp-content/mu-plugins/acme.php file should not exist
+    And the repo/wp-content/mu-plugins/acme directory should not exist
+    And the repo/wp-content/mu-plugins/lib/x.php file should exist
+    And the wp-content/mu-plugins/acme/inc.php file should exist
+
+    When I run `git -C repo ls-tree --name-only -r vendor/mu-plugin/acme/2.0.0`
+    Then STDOUT should be:
+      """
+      acme.php
+      acme/inc.php
       """
 
   Scenario: --apply also removes core's index.php files, regenerable server data and empty folders

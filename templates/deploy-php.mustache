@@ -583,7 +583,7 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		 * ## OPTIONS
 		 *
 		 * [<path>...]
-		 * : Zips, package folders (wp-content/plugins/acme) or mu-plugin files (wp-content/mu-plugins/acme.php), to publish. Default: the zips in vendor/{plugins,themes,mu-plugins}/ and wp-content/{plugins,themes,mu-plugins}/.
+		 * : Zips, package folders (wp-content/plugins/acme), mu-plugin files (wp-content/mu-plugins/acme.php) or a mu-plugin with the folders it loads (wp-content/mu-plugins/acme.php:acme|acme-lib), to publish. Default: the zips in vendor/{plugins,themes,mu-plugins}/ and wp-content/{plugins,themes,mu-plugins}/.
 		 *
 		 * [--remote=<remote>]
 		 * : Git remote to push to (DEPLOY_REMOTE).
@@ -806,9 +806,9 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 
 		/**
 		 * Runs at the end of `restore` (also when it fails): removes what `vendor
-		 * fetch` brought in for the build: the zips it wrote, the folders it
-		 * created (when empty) and the tags it fetched. Zips, tags and branches that
-		 * were already here stay: they may be the only copy of an unpublished package.
+		 * fetch` brought in for the build: the zips it wrote, the tags it fetched, and
+		 * vendor/ with its folders once empty. Zips, tags and branches that were
+		 * already here stay: they may be the only copy of an unpublished package.
 		 */
 		public function clean_fetched() {
 			$cwd = getcwd();
@@ -818,8 +818,12 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 					unlink( $zip );
 				}
 			}
-			foreach ( $this->fetched_dirs as $dir ) { // Deepest first: the order make_dir() recorded them in.
-				if ( is_dir( $dir ) && array( '.', '..' ) === array_values( (array) scandir( $dir ) ) ) {
+			// Deepest first: the folders make_dir() created, then vendor/'s own folders and
+			// vendor/ itself, also when they were there before, as long as they are empty.
+			$vendor = $this->root . '/' . trim( self::VENDOR_PATH, '/' );
+			$dirs   = array_merge( $this->fetched_dirs, array( "{$vendor}/plugins", "{$vendor}/themes", "{$vendor}/mu-plugins", $vendor ) );
+			foreach ( $dirs as $dir ) {
+				if ( is_dir( $dir ) && ! is_link( $dir ) && array( '.', '..' ) === array_values( (array) scandir( $dir ) ) ) {
 					rmdir( $dir );
 				}
 			}
@@ -845,6 +849,12 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		 * @return array{key:string,refs:string[]} "type/slug/version" and the refs to push (none when already published).
 		 */
 		private function publish_source( $zip ) {
+			// <loader.php>:<folder>[|<folder>…]: a mu-plugin loader with the folders it loads.
+			$folders = array();
+			if ( preg_match( '#^(.+\.php):([^:]+)$#', $zip, $pair ) ) {
+				$zip     = $pair[1];
+				$folders = explode( '|', $pair[2] );
+			}
 			$is_dir = is_dir( $zip ) || '.php' === substr( $zip, -4 );
 			$info   = $is_dir ? self::dir_package( $zip ) : self::zip_package( $zip, true );
 			$key    = "{$info['type']}/{$info['slug']}/{$info['version']}";
@@ -862,6 +872,12 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			if ( $is_mu && $is_dir ) {
 				mkdir( $work, 0755, true );
 				copy( $zip, $work . '/' . basename( $zip ) );
+				foreach ( $folders as $folder ) {
+					if ( '' === $folder || false !== strpos( $folder, '/' ) || ! is_dir( dirname( $zip ) . '/' . $folder ) ) {
+						WP_CLI::error( "{$zip}: no folder {$folder} next to it." );
+					}
+					self::copy_tree( dirname( $zip ) . '/' . $folder, $work . '/' . $folder );
+				}
 			} elseif ( $is_dir ) {
 				self::copy_tree( $zip, $work );
 			} else {
@@ -1006,7 +1022,7 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			$ok   = '.php' === substr( $file, -4 ) && preg_match( '/^[ \t\/*#@]*Version:\s*(\S+)/mi', $head, $match ) && preg_match( '#^[A-Za-z0-9._-]+$#', $slug . $match[1] );
 			if ( ! $ok ) {
 				if ( $stop_on_error ) {
-					WP_CLI::error( "{$file}: a mu-plugin is one .php file with a Version header (a zip holds just that file at its root)." );
+					WP_CLI::error( "{$file}: a mu-plugin is one .php file with a Version header (a zip holds that file at its root, plus the folders it loads)." );
 				}
 				return null;
 			}
@@ -1086,11 +1102,24 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 				return null;
 			}
 			if ( false !== strpos( $zip, '/mu-plugins/' ) ) {
-				// One <slug>.php at the zip root.
-				$name = 1 === $archive->numFiles ? (string) $archive->getNameIndex( 0 ) : ''; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- ZipArchive property.
-				$head = '' !== $name ? substr( (string) $archive->getFromIndex( 0 ), 0, 8192 ) : '';
+				// One <slug>.php at the zip root, with the folders it loads next to it.
+				$name = '';
+				$head = '';
+				$ok   = true;
+				for ( $i = 0; $i < $archive->numFiles; $i++ ) { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- ZipArchive property.
+					$entry = (string) $archive->getNameIndex( $i );
+					if ( false !== strpos( $entry, '/' ) ) {
+						continue;
+					}
+					if ( '' !== $name || '.php' !== substr( $entry, -4 ) ) {
+						$ok = false;
+						break;
+					}
+					$name = $entry;
+					$head = substr( (string) $archive->getFromIndex( $i ), 0, 8192 );
+				}
 				$archive->close();
-				return self::mu_package( $zip . ':' . $name, $head, $stop_on_error );
+				return self::mu_package( $zip . ':' . ( $ok ? $name : '' ), $head, $stop_on_error );
 			}
 			$type = false !== strpos( $zip, '/themes/' ) ? 'theme' : 'plugin';
 			$slug = '';

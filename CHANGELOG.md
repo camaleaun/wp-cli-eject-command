@@ -4,6 +4,34 @@ All notable changes to `wp eject` are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-02
+
+### Added
+
+- `--mu-plugin-folders=<loader>:<folder>[|<folder>…],…` says which loader in
+  `wp-content/mu-plugins` loads each folder (the loader with or without
+  `.php`). A loader with a version and its folders are one external package:
+  the zip and the tag hold the file and the folders at the root. A loader
+  kept with `--keep-mu-plugins` keeps its folders, and so does a loader
+  without a version.
+- `vendor publish` takes a loader with its folders:
+  `wp-content/mu-plugins/acme.php:acme|acme-lib`.
+
+### Changed
+
+- Every folder in `wp-content/mu-plugins` (except Studio's) must be given to
+  its loader with `--mu-plugin-folders`: otherwise eject stops before writing
+  anything, listing the folders and suggesting the option. A loader is no
+  longer packed without its folders.
+- `--keep-mu-plugins` takes loaders only, with or without `.php`; naming a
+  folder is an error that points to `--mu-plugin-folders`.
+
+### Fixed
+
+- `restore` (and `build --build-dir=.`) also removes `vendor/` and its
+  `plugins`, `themes` and `mu-plugins` folders when they are empty but were
+  already there (e.g. left by an earlier restore).
+
 ## [1.2.0] - 2026-12-02
 
 ### Added
@@ -14,7 +42,8 @@ All notable changes to `wp eject` are listed here. The format follows
   published on the branch `vendor/mu-plugin/<slug>` with a tag per version, and
   unzipped into `wp-content/mu-plugins` by the blueprint. `--keep-mu-plugins`
   keeps them in the repository. mu-plugin folders, files without a version and
-  Studio's files stay in the repository as before. Only a new eject classifies
+  Studio's files stay in the repository as before (1.2.1 relates folders to
+  their loader). Only a new eject classifies
   them: `--update-deploy` does not verify anything.
 - `vendor publish` also takes a mu-plugin file, and `vendor fetch`/`list`
   handle `mu-plugins/`.
@@ -93,6 +122,7 @@ First release.
 - Deploy over SSH with rsync or a tarball, maintenance mode and backups.
 - Ship an AI skill (`skills/wp-eject`) and Behat tests.
 
+[1.2.1]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.0.0...v1.1.0

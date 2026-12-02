@@ -43,6 +43,11 @@ class Packer {
 		$files   = $is_file ? array( basename( $package->path ) ) : Inventory::files( $package->path );
 		$base    = $is_file ? dirname( $package->path ) : $package->path;
 		$prefix  = $is_file ? '' : $package->slug . '/';
+		foreach ( $package->folders as $folder ) { // A mu-plugin's folders, next to its file.
+			foreach ( Inventory::files( $folder ) as $file ) {
+				$files[] = basename( $folder ) . '/' . $file;
+			}
+		}
 		if ( ! is_dir( dirname( $zip ) ) ) {
 			mkdir( dirname( $zip ), 0755, true );
 		}
@@ -181,6 +186,9 @@ MD;
 	public function remove_package( Package $package ) {
 		if ( is_file( $package->path ) ) {
 			unlink( $package->path );
+			foreach ( $package->folders as $folder ) {
+				self::remove_dir( $folder );
+			}
 			return;
 		}
 		self::remove_tree( $package->path );

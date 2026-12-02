@@ -39,7 +39,7 @@ instead (and `--apply` deletes the verified files there).
 ## Using
 
 ~~~
-wp eject [--bundle[=<path>]] [--apply] [--keep-plugins=<slugs>] [--keep-themes=<slugs>] [--keep-mu-plugins=<slugs>] [--skip-core]
+wp eject [--bundle[=<path>]] [--apply] [--keep-plugins=<slugs>] [--keep-themes=<slugs>] [--keep-mu-plugins=<loaders>] [--mu-plugin-folders=<pairs>] [--skip-core]
   [--db] [--php=<version>] [--output=<file>] [--vendor-path=<path>]
   [--activate-with-hooks] [--git-provider=<provider>] [--[no-]ci]
   [--git-deploy-branch=<branch>] [--git-staging-branch=<branch>] [--deploy-delete=<mode>] [--overwrite-ci]
@@ -61,7 +61,8 @@ read, unless `--no-bundle --apply`.
 | `--apply` | With `--no-bundle`: delete the verified files and pack the external packages next to their folder (asks first; `--yes` to skip). |
 | `--keep-plugins=<slugs>` | Comma-separated plugins to keep as custom code (not verified, not ejected; copied into the bundle). |
 | `--keep-themes=<slugs>` | Same for themes. |
-| `--keep-mu-plugins=<slugs>` | Same for single-file mu-plugins (the file name, with or without `.php`), which are external packages by default. |
+| `--keep-mu-plugins=<loaders>` | Same for mu-plugin loaders (the `.php` files in `wp-content/mu-plugins`, with or without `.php`), which are external packages by default; a kept loader keeps the folders `--mu-plugin-folders` gives it. Never a folder: naming one is an error. |
+| `--mu-plugin-folders=<pairs>` | Which loader loads each folder in `wp-content/mu-plugins`: `<loader>:<folder>`, several folders separated by `\|`, comma-separated, the loader with or without `.php` (e.g. `acme:acme\|acme-lib,tools.php:tools`). Every folder except Studio's must be given: otherwise the command stops before writing anything and suggests the option. |
 | `--skip-core` | With `--no-bundle`: verify core but never delete it. |
 | `--db` | Load WordPress to read the active plugins, theme and site language, so the blueprint activates them. Off by default: only files are read and no site code runs. |
 | `--php=<x.y>` | PHP version for the blueprint. Defaults to the PHP running the command. |
@@ -128,7 +129,7 @@ Requires PHP 7.4+ with `zip` and network access to `api.wordpress.org` and
 | Theme in the directory | the zip of the installed version (WP-CLI has no `theme verify-checksums`) | ejected; installed from `<slug>.<version>.zip` |
 | Default theme/plugin shipped with core (incl. Hello Dolly) | also the copy bundled in this core and in the latest release of the 8 previous major branches (core updates never refresh an installed default theme) | ejected |
 | Not in the directory, its version's zip not downloadable, or `Update URI` elsewhere | — | **external**: zipped into the bundle's `vendor/` (with `--no-bundle --apply`: next to its folder with an `EJECT.md`, folder removed) |
-| Single-file mu-plugin with a `Plugin Name` and a `Version` header (not Studio's) | — (in no directory) | **external**: `vendor/mu-plugins/<slug>-<version>.zip` holding the file alone, branch `vendor/mu-plugin/<slug>`; the blueprint unzips it into `wp-content/mu-plugins` |
+| mu-plugin loader with a `Plugin Name` and a `Version` header (not Studio's), with the folders `--mu-plugin-folders` gives it | — (in no directory) | **external**: `vendor/mu-plugins/<slug>-<version>.zip` holding the file and its folders at the root, branch `vendor/mu-plugin/<slug>`; the blueprint unzips it into `wp-content/mu-plugins`. Without a version the loader and its folders stay in the repo |
 | `--keep-plugins` / `--keep-themes` / `--keep-mu-plugins` | not checked | **custom**: copied into the bundle / kept in the site |
 
 - A **modified** file is an **error**. Nothing is deleted or written; the command
@@ -144,7 +145,7 @@ path went into the bundle):
   repository files `.gitignore`, `.editorconfig` and `README.md`, the pipeline
   files, the zips of external packages). Commit them.
 - **Not ejected**: each item of the site kept and why (`wp-config.php`,
-  mu-plugin folders and mu-plugins without a version, drop-ins, uploads, leftovers such as backups and `upgrade/`,
+  mu-plugins without a version and their folders, drop-ins, uploads, leftovers such as backups and `upgrade/`,
   custom packages, external packages and the WordPress Studio files):
 
 | Studio file | Why it stays |
