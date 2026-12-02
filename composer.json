@@ -3,6 +3,14 @@
     "description": "WP-CLI command that verifies a downloaded WordPress site against wordpress.org checksums, ejects what can be downloaded again, packs the rest and writes a Playground blueprint that rebuilds it.",
     "type": "wp-cli-package",
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Gilberto Tavares",
+            "email": "camaleaun@gmail.com",
+            "homepage": "https://camaleaun.github.io"
+        }
+    ],
+    "homepage": "https://github.com/camaleaun/wp-cli-eject-command",
     "require": {
         "php": ">=7.4",
         "ext-zip": "*",
