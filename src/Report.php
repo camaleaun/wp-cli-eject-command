@@ -57,7 +57,7 @@ class Report {
 				WP_CLI::warning( "{$package->label()}: added {$file} (kept)" );
 			}
 			foreach ( self::cap( $package->missing ) as $file ) {
-				WP_CLI::warning( "{$package->label()}: missing {$file} (comes back on reinstall)" );
+				WP_CLI::warning( "{$package->label()}: missing {$file} (" . ( Package::SOURCE_EXTERNAL === $package->source ? 'not in the packed zip' : 'comes back on reinstall' ) . ')' );
 			}
 		}
 	}

@@ -130,6 +130,91 @@ Feature: Eject a WordPress site into a blueprint
       "path": "/vendor/plugins/wp-eject-behat-external-1.2.3.zip"
       """
 
+  Scenario: A directory plugin whose version has no downloadable zip is packed as external
+    Given an empty directory
+    And WP files
+    And a wp-content/plugins/wp-eject-behat-trunk/wp-eject-behat-trunk.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: wp eject Behat trunk plugin
+       * Version: 1.0.0
+       */
+      """
+    And that HTTP requests to https://downloads.wordpress.org/plugin-checksums/wp-eject-behat-trunk/1.0.0.json will respond with:
+      """
+      HTTP/1.1 200
+      Content-Type: application/json
+
+      {"files":{"wp-eject-behat-trunk.php":{"sha256":"ec427dcedfc4682e31800188e418cb5071c72cbc5b60540e2d80e2d0ccbe0adc"}}}
+      """
+    And that HTTP requests to https://downloads.wordpress.org/plugin/wp-eject-behat-trunk.1.0.0.zip will respond with:
+      """
+      HTTP/1.1 404 Not Found
+      Content-Type: text/plain
+
+      Not Found
+      """
+
+    When I try `wp eject --no-bundle --no-ci --apply --yes --no-git`
+    And the return code should be 0
+    Then STDOUT should contain:
+      """
+      in the directory, but version 1.0.0 is not downloadable
+      """
+    And STDOUT should contain:
+      """
+      Packed plugin wp-eject-behat-trunk 1.0.0 into wp-content/plugins/wp-eject-behat-trunk-1.0.0.zip.
+      """
+    And STDOUT should match /plugin\twp-eject-behat-trunk\t1\.0\.0\texternal\t\?\tok\t1\t0\t0\t0/
+    And the blueprint.json file should contain:
+      """
+      "path": "/vendor/plugins/wp-eject-behat-trunk-1.0.0.zip"
+      """
+    And the blueprint.json file should not contain:
+      """
+      downloads.wordpress.org/plugin/wp-eject-behat-trunk
+      """
+
+  Scenario: A network failure while checking a plugin's zip leaves it unverified
+    Given an empty directory
+    And WP files
+    And a wp-content/plugins/wp-eject-behat-trunk/wp-eject-behat-trunk.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: wp eject Behat trunk plugin
+       * Version: 1.0.0
+       */
+      """
+    And that HTTP requests to https://downloads.wordpress.org/plugin-checksums/wp-eject-behat-trunk/1.0.0.json will respond with:
+      """
+      HTTP/1.1 200
+      Content-Type: application/json
+
+      {"files":{"wp-eject-behat-trunk.php":{"sha256":"ec427dcedfc4682e31800188e418cb5071c72cbc5b60540e2d80e2d0ccbe0adc"}}}
+      """
+    And that HTTP requests to https://downloads.wordpress.org/plugin/wp-eject-behat-trunk.1.0.0.zip will respond with:
+      """
+      HTTP/1.1 503 Service Unavailable
+      Content-Type: text/plain
+
+      Service Unavailable
+      """
+
+    When I try `wp eject --no-bundle --no-ci --apply --yes --no-git`
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      download check failed (HTTP 503)
+      """
+    And STDERR should contain:
+      """
+      could not be verified
+      """
+    And the wp-content/plugins/wp-eject-behat-trunk/wp-eject-behat-trunk.php file should exist
+    And the wp-content/plugins/wp-eject-behat-trunk-1.0.0.zip file should not exist
+
   Scenario: --keep-plugins keeps a plugin in the repository as custom
     Given an empty directory
     And WP files

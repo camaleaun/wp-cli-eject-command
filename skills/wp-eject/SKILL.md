@@ -101,6 +101,8 @@ Downloads are cached in `~/.wp-cli/cache` (`--no-cache` to skip).
 | `Warning: … missing <file>` | wordpress.org ships it, the site lacks it | fine; the rebuild brings it back |
 | `files: N match the directory zip, M match WordPress X.Y's bundled copy` | a default theme whose files come from the directory zip and from the copy bundled with this or an older core (core updates never refresh an installed one); each file only needs one official copy | normal |
 | `not in the wordpress.org directory` → `source: external` | premium/private/host plugin | it will be zipped; check with the user it is not their own code (`--keep-plugins` if it is) |
+| `in the directory, but version X is not downloadable` → `source: external` | the author released that version without its SVN tag (or the plugin was closed): wordpress.org has its checksums but no `<slug>.<version>.zip`, so Playground could not install it | normal: it is zipped and published as its own branch and tag like any external package; its files were still compared with the checksums. Updating to a version that has its zip makes it ejectable again |
+| `download check failed (HTTP 0/5xx)` | network failure while checking that the version's zip exists | run again; nothing is classified on a network error |
 | **Created** table | the files wp eject wrote and their state: blueprint.json, repository files, pipeline files, zips of external packages | they are to be committed; `kept (yours)` means an existing config was left alone |
 | **Not ejected** table | everything of the site left in place and why (wp-config.php, mu-plugins, drop-ins, uploads, Studio files, custom and external packages) | read it to the user; review "not code WordPress loads" leftovers (backups, `upgrade/`) by hand |
 

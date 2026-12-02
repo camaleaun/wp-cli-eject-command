@@ -120,10 +120,10 @@ Requires PHP 7.4+ with `zip` and network access to `api.wordpress.org` and
 | Found | Checked against | Result |
 |---|---|---|
 | Core | `api.wordpress.org/core/checksums` (md5) | ejected (left out / deleted); the blueprint pins `wordpress-<version>.zip` |
-| Plugin in the directory | `downloads.wordpress.org/plugin-checksums` (sha256); the version zip when there are no checksums | ejected; installed from `<slug>.<version>.zip` |
+| Plugin in the directory | `downloads.wordpress.org/plugin-checksums` (sha256); the version zip when there are no checksums | ejected; installed from `<slug>.<version>.zip` (checked to exist: a version released without its SVN tag has checksums but no such zip, so it is **external**, its files still compared with the checksums) |
 | Theme in the directory | the zip of the installed version (WP-CLI has no `theme verify-checksums`) | ejected; installed from `<slug>.<version>.zip` |
 | Default theme/plugin shipped with core (incl. Hello Dolly) | also the copy bundled in this core and in the latest release of the 8 previous major branches (core updates never refresh an installed default theme) | ejected |
-| Not in the directory, or `Update URI` elsewhere | — | **external**: zipped into the bundle's `vendor/` (with `--no-bundle --apply`: next to its folder with an `EJECT.md`, folder removed) |
+| Not in the directory, its version's zip not downloadable, or `Update URI` elsewhere | — | **external**: zipped into the bundle's `vendor/` (with `--no-bundle --apply`: next to its folder with an `EJECT.md`, folder removed) |
 | `--keep-plugins` / `--keep-themes` | not checked | **custom**: copied into the bundle / kept in the site |
 
 - A **modified** file is an **error**. Nothing is deleted or written; the command

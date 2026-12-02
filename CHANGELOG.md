@@ -18,6 +18,14 @@ All notable changes to `wp eject` are listed here. The format follows
   `blueprint.json` of a repository ejected before.
 - A bundle written into an existing repository no longer overwrites the
   project's deploy ignore file.
+- A plugin version released on wordpress.org without its SVN tag (built from
+  trunk: it has checksums, but `<slug>.<version>.zip` returns 404) no longer
+  goes into the blueprint as a download that fails the build with
+  "Could not download". The versioned zip is checked first (HEAD); when it is
+  not downloadable the plugin is packed as external (vendor zip, orphan
+  branch with a tag per version), its files still compared with the
+  wordpress.org checksums. A network failure on that check leaves the plugin
+  unverified instead of misclassifying it.
 
 ### Changed
 

@@ -91,8 +91,8 @@ class Packer {
 		return <<<MD
 ## External packages
 
-These are not in the wordpress.org directory (premium, private or host-specific),
-so they cannot be downloaded again:
+These cannot be downloaded from wordpress.org (premium, private, host-specific,
+or a directory version with no zip), so they cannot be downloaded again:
 
 {$list}
 

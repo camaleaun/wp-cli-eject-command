@@ -310,7 +310,8 @@ class Command {
 				$kept->add( $where, "custom (--keep-{$package->type}s)", true );
 			} elseif ( Package::STATUS_ERROR === $package->status() ) {
 				$kept->add( $where ?: '(core)', $package->modified ? count( $package->modified ) . ' modified file(s): ERROR' : 'could not be verified: ERROR' );
-			} elseif ( $package->added ) {
+			} elseif ( $package->added && Package::SOURCE_EXTERNAL !== $package->source ) {
+				// An external package's added files go into its zip: only the others are reviewed here.
 				$kept->add( ( $where ?: '(core)' ) . ' (' . count( $package->added ) . ' added file(s))', 'not shipped by wordpress.org: kept, review them' );
 			}
 		}
@@ -751,7 +752,7 @@ class Command {
 				$packer->zip_to( $package, $bundle->path( $relative ) );
 				$bundle->counted();
 				$zips[] = $relative;
-				$kept->add_created( $relative, "zip: external package {$package->slug} {$package->version} (not in the wordpress.org directory)" );
+				$kept->add_created( $relative, "zip: external package {$package->slug} {$package->version} (not downloadable from wordpress.org)" );
 				$in_bundle[ $relative ] = true;
 				$progress( "Packed {$package->label()} into {$relative}." );
 			}

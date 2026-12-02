@@ -19,11 +19,21 @@ class Http {
 	 * @return array{0:int,1:mixed} [status code, decoded body or null].
 	 */
 	public static function json( $url ) {
-		$response = self::get( $url );
+		$response = self::request( 'GET', $url );
 		if ( 200 !== $response['status'] ) {
 			return array( $response['status'], null );
 		}
 		return array( 200, json_decode( $response['body'], true ) );
+	}
+
+	/**
+	 * HEAD a URL: whether a download exists, without downloading it.
+	 *
+	 * @return int Status code (0 on a network failure).
+	 */
+	public static function head( $url ) {
+		$response = self::request( 'HEAD', $url, array( 'timeout' => 30 ) );
+		return $response['status'];
 	}
 
 	/**
@@ -33,7 +43,7 @@ class Http {
 	 */
 	public static function download( $url ) {
 		$file     = tempnam( Utils\get_temp_dir(), 'wp-eject-' );
-		$response = self::get( $url, array( 'filename' => $file ) );
+		$response = self::request( 'GET', $url, array( 'filename' => $file ) );
 		if ( 200 !== $response['status'] ) {
 			@unlink( $file ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 			return array( $response['status'], null );
@@ -44,7 +54,7 @@ class Http {
 	/**
 	 * @return array{status:int,body:string}
 	 */
-	private static function get( $url, $options = array() ) {
+	private static function request( $method, $url, $options = array() ) {
 		$options = array_merge(
 			array(
 				'timeout'       => 120,
@@ -53,7 +63,7 @@ class Http {
 			$options
 		);
 		try {
-			$response = Utils\http_request( 'GET', $url, null, array(), $options );
+			$response = Utils\http_request( $method, $url, null, array(), $options );
 		} catch ( \Throwable $e ) {
 			self::$last_error = $e->getMessage();
 			return array(

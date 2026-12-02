@@ -14,8 +14,10 @@ use Camaleaun\Eject\Package;
  * has none, or for themes (WP-CLI has no `theme verify-checksums`), the zip of
  * that exact version is downloaded and hashed file by file.
  *
- * A package that is not in the directory, or whose installed version can no
- * longer be downloaded, is external: it is packed, never deleted unverified.
+ * A package that is not in the directory, or whose installed version has no
+ * downloadable zip (checked with a HEAD request when its checksums exist: a
+ * version released without its SVN tag has checksums but no zip), is external:
+ * it is packed, never deleted unverified.
  */
 class Directory {
 
@@ -44,7 +46,19 @@ class Directory {
 				foreach ( $body['files'] as $file => $hashes ) {
 					$expected[ $file ] = Compare::hashes( isset( $hashes['sha256'] ) ? $hashes['sha256'] : array() );
 				}
-				self::org( $package, sprintf( self::PLUGIN_ZIP, rawurlencode( $package->slug ), rawurlencode( $package->version ) ) );
+				// Checksums prove the version is wordpress.org's, not that its zip exists: a version released
+				// without its SVN tag is built from trunk and has checksums but no <slug>.<version>.zip.
+				$zip_url = sprintf( self::PLUGIN_ZIP, rawurlencode( $package->slug ), rawurlencode( $package->version ) );
+				$head    = Http::head( $zip_url );
+				if ( 0 === $head || $head >= 500 ) {
+					self::unverifiable( $package, "download check failed (HTTP {$head}): {$zip_url}" );
+					return;
+				}
+				if ( 200 === $head ) {
+					self::org( $package, $zip_url );
+				} else {
+					self::external( $package, "in the directory, but version {$package->version} is not downloadable ({$zip_url}: HTTP {$head}): packed as external; files compared with the wordpress.org checksums" );
+				}
 				Compare::run( $package, $expected, 'sha256', $on_disk );
 				return;
 			}
