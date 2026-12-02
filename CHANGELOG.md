@@ -29,6 +29,10 @@ All notable changes to `wp eject` are listed here. The format follows
 
 ### Changed
 
+- Compatible with WP-CLI 3.0 (tested with 3.0.0 and 3.0.1) and still with
+  2.11+. With WP-CLI 3, a network request is retried once on a transient
+  error, not twice, so an offline run fails sooner.
+
 - The files wp eject writes (`blueprint.json`, repository and pipeline files,
   zips of external packages) are listed in their own **Created** table, apart
   from the **Not ejected** table. In `--format=json` they move from

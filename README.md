@@ -107,7 +107,10 @@ parameters (they skip loading plugins/themes) and never reach the command.
 
     wp package install camaleaun/wp-cli-eject-command
 
-(WP-CLI resolves the short name on Packagist, then on GitHub.) Or without installing, per run or in the site's `wp-cli.yml` (honored by
+(WP-CLI resolves the short name on Packagist, then on GitHub.) WP-CLI 3 installs the latest
+release (tag); for the development version use `camaleaun/wp-cli-eject-command:dev-main`. Works
+with WP-CLI 2.11+ and 3.x; with WP-CLI 3, prefer 3.0.1 or later if `~/.wp-cli/packages` holds
+packages written for WP-CLI 2 (3.0.0 could fail to load them). Or without installing, per run or in the site's `wp-cli.yml` (honored by
 [WordPress Studio](https://developer.wordpress.com/studio/)'s `studio wp`):
 
     wp --require=/path/to/wp-cli-eject-command/eject-command.php eject
@@ -278,8 +281,8 @@ Running `wp eject` again regenerates the files it wrote (they carry a
 
 ## Troubleshooting
 
-- **`Deprecated: Implicitly marking parameter ... as nullable` from `phar:///.../composer/...`** (PHP 8.4 with `wp package install`): the
-  old Composer bundled in the WP-CLI phar. It is harmless and not from this package. Hide it with
+- **`Deprecated: Implicitly marking parameter ... as nullable` from `phar:///.../composer/...`** (PHP 8.4 with `wp package install`,
+  WP-CLI 2.x only: WP-CLI 3 runs Composer as a separate process): the old Composer bundled in the WP-CLI 2 phar. It is harmless and not from this package. Hide it with
   `php -d error_reporting='E_ALL & ~E_DEPRECATED' $(which wp) package install camaleaun/wp-cli-eject-command`
   or `error_reporting = E_ALL & ~E_DEPRECATED` in `php.ini`.
 - **`wp eject` warns "temporary file of an interrupted transfer (rsync)"**: a file like `.name.php.AbC123` left by a `rsync` that

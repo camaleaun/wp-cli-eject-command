@@ -59,6 +59,9 @@ class Http {
 			array(
 				'timeout'       => 120,
 				'halt_on_error' => false,
+				// WP-CLI 3 retries transient network errors (3 attempts by default, each up to the timeout):
+				// one retry is enough, so an offline run fails in minutes, not many. WP-CLI 2 ignores it.
+				'max_retries'   => 2,
 			),
 			$options
 		);
