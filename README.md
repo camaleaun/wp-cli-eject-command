@@ -39,7 +39,7 @@ instead (and `--apply` deletes the verified files there).
 ## Using
 
 ~~~
-wp eject [--bundle[=<path>]] [--apply] [--keep-plugins=<slugs>] [--keep-themes=<slugs>] [--skip-core]
+wp eject [--bundle[=<path>]] [--apply] [--keep-plugins=<slugs>] [--keep-themes=<slugs>] [--keep-mu-plugins=<slugs>] [--skip-core]
   [--db] [--php=<version>] [--output=<file>] [--vendor-path=<path>]
   [--activate-with-hooks] [--git-provider=<provider>] [--[no-]ci]
   [--git-deploy-branch=<branch>] [--git-staging-branch=<branch>] [--deploy-delete=<mode>] [--overwrite-ci]
@@ -61,6 +61,7 @@ read, unless `--no-bundle --apply`.
 | `--apply` | With `--no-bundle`: delete the verified files and pack the external packages next to their folder (asks first; `--yes` to skip). |
 | `--keep-plugins=<slugs>` | Comma-separated plugins to keep as custom code (not verified, not ejected; copied into the bundle). |
 | `--keep-themes=<slugs>` | Same for themes. |
+| `--keep-mu-plugins=<slugs>` | Same for single-file mu-plugins (the file name, with or without `.php`), which are external packages by default. |
 | `--skip-core` | With `--no-bundle`: verify core but never delete it. |
 | `--db` | Load WordPress to read the active plugins, theme and site language, so the blueprint activates them. Off by default: only files are read and no site code runs. |
 | `--php=<x.y>` | PHP version for the blueprint. Defaults to the PHP running the command. |
@@ -127,7 +128,8 @@ Requires PHP 7.4+ with `zip` and network access to `api.wordpress.org` and
 | Theme in the directory | the zip of the installed version (WP-CLI has no `theme verify-checksums`) | ejected; installed from `<slug>.<version>.zip` |
 | Default theme/plugin shipped with core (incl. Hello Dolly) | also the copy bundled in this core and in the latest release of the 8 previous major branches (core updates never refresh an installed default theme) | ejected |
 | Not in the directory, its version's zip not downloadable, or `Update URI` elsewhere | — | **external**: zipped into the bundle's `vendor/` (with `--no-bundle --apply`: next to its folder with an `EJECT.md`, folder removed) |
-| `--keep-plugins` / `--keep-themes` | not checked | **custom**: copied into the bundle / kept in the site |
+| Single-file mu-plugin with a `Plugin Name` and a `Version` header (not Studio's) | — (in no directory) | **external**: `vendor/mu-plugins/<slug>-<version>.zip` holding the file alone, branch `vendor/mu-plugin/<slug>`; the blueprint unzips it into `wp-content/mu-plugins` |
+| `--keep-plugins` / `--keep-themes` / `--keep-mu-plugins` | not checked | **custom**: copied into the bundle / kept in the site |
 
 - A **modified** file is an **error**. Nothing is deleted or written; the command
   exits with 1 after printing the whole report.
@@ -142,7 +144,7 @@ path went into the bundle):
   repository files `.gitignore`, `.editorconfig` and `README.md`, the pipeline
   files, the zips of external packages). Commit them.
 - **Not ejected**: each item of the site kept and why (`wp-config.php`,
-  mu-plugins, drop-ins, uploads, leftovers such as backups and `upgrade/`,
+  mu-plugin folders and mu-plugins without a version, drop-ins, uploads, leftovers such as backups and `upgrade/`,
   custom packages, external packages and the WordPress Studio files):
 
 | Studio file | Why it stays |
@@ -242,9 +244,16 @@ Later, `wp --require=deploy/deploy.php vendor publish` publishes new versions, a
 
     wp --require=deploy/deploy.php restore
 
-It builds the site from the blueprint (external zips from the folder or from
-their tags) and copies it back, without touching `wp-config.php`, the local
-database, `deploy/` or `.git`. git still ignores the restored files.
+It builds the site from the blueprint (external zips from the folder, from
+WP-CLI's cache or from their tags) and copies it back, without touching
+`wp-config.php`, the local database, `deploy/` or `.git`. git still ignores the
+restored files. Only the plugins and themes `blueprint.json` installs come back:
+the defaults the WordPress zip ships (akismet, hello-dolly, twenty*) are left
+out, by `build` and the deploy too. When it ends, also on failure, it removes
+what it fetched for the build: the zips it wrote in `vendor/` (and `vendor/`
+when left empty) and the `vendor/*` tags it fetched. Zips, tags and branches
+that were already there stay. A zip made from a tag is kept in WP-CLI's cache
+(`~/.wp-cli/cache/eject-vendor/`), so the next restore needs no fetch.
 
 ## The pipeline
 

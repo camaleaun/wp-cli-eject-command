@@ -116,9 +116,14 @@ class Kept {
 			if ( in_array( $entry, self::DROPINS, true ) ) {
 				$this->add( $path, 'drop-in: not in any directory, kept in the repo', true );
 			} elseif ( 'mu-plugins' === $entry ) {
+				// Single-file mu-plugins with a version are packages (external, or custom with --keep-mu-plugins).
+				$packages = array();
+				foreach ( $inventory->mu_plugins() as $package ) {
+					$packages[ $package->main ] = true;
+				}
 				foreach ( (array) scandir( $this->site->content_dir . '/mu-plugins' ) as $mu ) {
 					$mu_path = $path . '/' . $mu;
-					if ( '.' !== $mu[0] && 'index.php' !== $mu && ! isset( $this->items[ $mu_path ] ) ) {
+					if ( '.' !== $mu[0] && 'index.php' !== $mu && ! isset( $this->items[ $mu_path ] ) && ! isset( $packages[ $mu ] ) ) {
 						$this->add( $mu_path, 'mu-plugin: not in any directory, kept in the repo', true );
 					}
 				}

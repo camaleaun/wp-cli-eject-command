@@ -4,6 +4,45 @@ All notable changes to `wp eject` are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-02
+
+### Added
+
+- Single-file mu-plugins with a `Plugin Name` and a `Version` header are
+  external packages, like the plugins not in the wordpress.org directory: zipped
+  as `vendor/mu-plugins/<slug>-<version>.zip` (the file alone at the zip root),
+  published on the branch `vendor/mu-plugin/<slug>` with a tag per version, and
+  unzipped into `wp-content/mu-plugins` by the blueprint. `--keep-mu-plugins`
+  keeps them in the repository. mu-plugin folders, files without a version and
+  Studio's files stay in the repository as before. Only a new eject classifies
+  them: `--update-deploy` does not verify anything.
+- `vendor publish` also takes a mu-plugin file, and `vendor fetch`/`list`
+  handle `mu-plugins/`.
+- `restore` keeps a zip made from a tag in WP-CLI's cache
+  (`~/.wp-cli/cache/eject-vendor/`, per remote) and reuses it.
+
+### Changed
+
+- When `restore` (or `build --build-dir=.`) ends, also on failure, it removes
+  what it fetched for the build: the zips it wrote in `vendor/`, the folders it
+  created there when left empty, and the `vendor/*` tags it fetched. Zips, tags
+  and branches that were already there stay.
+
+### Fixed
+
+- `build`, `restore` and the deploy no longer bring the default plugins and
+  themes of the WordPress zip (akismet, hello-dolly, twenty*): only what
+  `blueprint.json` installs or writes stays, plus the repository's own code.
+
+Existing repositories get the new `restore` and `build` by running
+`wp eject --update-deploy --git-provider=<provider>` with this version.
+
+## [1.1.1] - 2026-12-02
+
+### Changed
+
+- Package metadata: author in `composer.json`.
+
 ## [1.1.0] - 2026-12-02
 
 ### Fixed
@@ -54,5 +93,7 @@ First release.
 - Deploy over SSH with rsync or a tarball, maintenance mode and backups.
 - Ship an AI skill (`skills/wp-eject`) and Behat tests.
 
+[1.2.0]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/camaleaun/wp-cli-eject-command/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/camaleaun/wp-cli-eject-command/releases/tag/v1.0.0

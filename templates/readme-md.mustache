@@ -31,7 +31,8 @@ wp --require=deploy/deploy.php restore
 ```
 
 This builds the site and copies it into this folder. It needs Node.js (`npx`), `rsync` and `git`.
-It never touches `wp-config.php`, the database, `deploy/` or `.git`.
+It never touches `wp-config.php`, the database, `deploy/` or `.git`. When it ends it removes
+the external zips and the `vendor/*` tags it fetched for the build.
 
 To run the blueprint alone in WordPress Playground:
 

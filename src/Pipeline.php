@@ -283,6 +283,7 @@ class Pipeline {
 			'# Zips made for the repository only',
 			'/' . $plugins . '/*.zip',
 			'/' . $themes . '/*.zip',
+			'/' . $content . '/mu-plugins/*.zip',
 			'',
 			'/.maintenance',
 			'',

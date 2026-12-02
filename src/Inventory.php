@@ -70,6 +70,42 @@ class Inventory {
 		return $loose;
 	}
 
+	/**
+	 * Single-file mu-plugins with a Plugin Name and a Version header: external
+	 * packages by default (one file, so one zip and one tag per version). Folders,
+	 * their loaders without a version and Studio's files stay in the repo (Kept).
+	 *
+	 * @return Package[] Keyed by slug (the file name without .php).
+	 */
+	public function mu_plugins() {
+		$mu = array();
+		foreach ( (array) glob( $this->site->content_dir . '/mu-plugins/*.php' ) as $file ) {
+			$name = basename( $file );
+			if ( 'index.php' === $name || isset( Kept::STUDIO[ 'wp-content/mu-plugins/' . $name ] ) || ! is_file( $file ) ) {
+				continue;
+			}
+			$headers = self::headers(
+				$file,
+				array(
+					'name'    => 'Plugin Name',
+					'version' => 'Version',
+				)
+			);
+			$slug    = substr( $name, 0, -4 );
+			if ( '' === $headers['name'] || '' === $headers['version'] || ! preg_match( '#^[A-Za-z0-9._-]+$#', $slug . $headers['version'] ) ) {
+				continue;
+			}
+			$package          = new Package( Package::TYPE_MU_PLUGIN, $slug, $file );
+			$package->name    = $headers['name'];
+			$package->version = $headers['version'];
+			$package->main    = $name;
+			$package->active  = true; // WordPress always loads them.
+			$package->source  = Package::SOURCE_EXTERNAL;
+			$mu[ $slug ]      = $package;
+		}
+		return $mu;
+	}
+
 	/** @return Package[] Keyed by slug. */
 	public function themes() {
 		$themes = array();

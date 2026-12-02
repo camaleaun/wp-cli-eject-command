@@ -1150,6 +1150,215 @@ Feature: Eject a WordPress site into a blueprint
       """
     And the build directory should not exist
 
+  @require-bin-rsync @require-bin-git @require-bin-zip
+  Scenario: restore removes what it fetched for the build and leaves out what blueprint.json does not install
+    Given an empty directory
+    And WP files
+    And a wp-content/plugins/wp-eject-behat-external/wp-eject-behat-external.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: wp eject Behat external plugin
+       * Version: 1.2.3
+       */
+      """
+    And I try `wp eject --no-bundle --git-provider=github --apply --yes --no-git`
+    And the return code should be 0
+    And a blueprint.json file:
+      """
+      {
+        "steps": [
+          { "step": "installPlugin", "pluginData": { "resource": "bundled", "path": "/vendor/plugins/wp-eject-behat-external-1.2.3.zip" } },
+          { "step": "installTheme", "themeData": { "resource": "url", "url": "https://downloads.wordpress.org/theme/twentytwentyfour.1.6.zip" } }
+        ]
+      }
+      """
+    And I run `git init -q -b main && git init -q --bare remote.git && git remote add origin "$PWD/remote.git"`
+    And I try `wp --require=deploy/deploy.php vendor publish`
+    And the return code should be 0
+    And I run `git tag -d vendor/plugin/wp-eject-behat-external/1.2.3 && rm wp-content/plugins/wp-eject-behat-external-1.2.3.zip`
+    And a bin-ok/npx file:
+      """
+      #!/bin/sh
+      # Stands in for npx: a snapshot with the external plugin plus what the WordPress zip ships.
+      for arg in "$@"; do
+        case "$arg" in --outfile=*) out="${arg#--outfile=}" ;; esac
+      done
+      w=snapshot/wordpress/wp-content
+      mkdir -p $w/plugins/wp-eject-behat-external $w/plugins/akismet $w/themes/twentytwentyfour $w/themes/twentytwentyfive
+      echo '<?php' > snapshot/wordpress/index.php
+      echo '<?php // external' > $w/plugins/wp-eject-behat-external/wp-eject-behat-external.php
+      echo '<?php' > $w/plugins/akismet/akismet.php
+      echo '<?php' > $w/plugins/hello.php
+      echo '<?php' > $w/plugins/index.php
+      echo '/* Theme Name: 24 */' > $w/themes/twentytwentyfour/style.css
+      echo '/* Theme Name: 25 */' > $w/themes/twentytwentyfive/style.css
+      (cd snapshot && zip -qr "$out" wordpress)
+      """
+    And a bin-fail/npx file:
+      """
+      #!/bin/sh
+      exit 1
+      """
+    And I run `chmod +x bin-ok/npx bin-fail/npx`
+
+    When I run `WP_CLI_CACHE_DIR=$PWD/cache PATH=$PWD/bin-ok:$PATH wp --require=deploy/deploy.php restore`
+    Then STDOUT should contain:
+      """
+      External wp-eject-behat-external 1.2.3: tag vendor/plugin/wp-eject-behat-external/1.2.3
+      """
+    And STDOUT should contain:
+      """
+      Not in blueprint.json, left out: plugins/akismet, plugins/hello.php, themes/twentytwentyfive
+      """
+    And STDOUT should contain:
+      """
+      Removed what the build fetched: 1 external zip(s) in vendor/, 1 tag(s).
+      """
+    And the wp-content/plugins/wp-eject-behat-external/wp-eject-behat-external.php file should contain:
+      """
+      external
+      """
+    And the wp-content/themes/twentytwentyfour/style.css file should exist
+    And the wp-content/plugins/index.php file should exist
+    And the wp-content/plugins/akismet directory should not exist
+    And the wp-content/plugins/hello.php file should not exist
+    And the wp-content/themes/twentytwentyfive/style.css file should not exist
+    And the vendor directory should not exist
+
+    When I run `git tag -l 'vendor/*'`
+    Then STDOUT should be empty
+
+    When I run `git branch --list 'vendor/*'`
+    Then STDOUT should contain:
+      """
+      vendor/plugin/wp-eject-behat-external
+      """
+
+    When I run `WP_CLI_CACHE_DIR=$PWD/cache PATH=$PWD/bin-ok:$PATH wp --require=deploy/deploy.php restore`
+    Then STDOUT should contain:
+      """
+      External wp-eject-behat-external 1.2.3: WP-CLI cache
+      """
+    And STDOUT should contain:
+      """
+      1 external zip(s) in vendor/, 0 tag(s).
+      """
+    And the vendor directory should not exist
+
+    When I try `WP_CLI_CACHE_DIR=$PWD/no-cache PATH=$PWD/bin-fail:$PATH wp --require=deploy/deploy.php restore`
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      1 external zip(s) in vendor/, 1 tag(s).
+      """
+    And the vendor directory should not exist
+
+    When I run `git tag -l 'vendor/*'`
+    Then STDOUT should be empty
+
+    When I run `mkdir -p vendor/plugins && git archive --format=zip --prefix=wp-eject-behat-external/ -o vendor/plugins/wp-eject-behat-external-1.2.3.zip vendor/plugin/wp-eject-behat-external`
+    And I run `WP_CLI_CACHE_DIR=$PWD/no-cache PATH=$PWD/bin-ok:$PATH wp --require=deploy/deploy.php restore`
+    Then STDOUT should not contain:
+      """
+      Removed what the build fetched
+      """
+    And the vendor/plugins/wp-eject-behat-external-1.2.3.zip file should exist
+
+  @require-bin-git @require-bin-unzip
+  Scenario: a single-file mu-plugin with a version is an external package, unless kept
+    Given an empty directory
+    And WP files
+    And a wp-content/mu-plugins/no-mail.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: No mail
+       * Version: 1.0.0
+       */
+      """
+    And a wp-content/mu-plugins/site-tweaks.php file:
+      """
+      <?php
+      """
+    And a wp-content/mu-plugins/no-version.php file:
+      """
+      <?php
+      /**
+       * Plugin Name: No version
+       */
+      """
+
+    When I try `wp eject --no-bundle --no-ci --keep-mu-plugins=no-mail`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/no-mail.php	custom (--keep-mu-plugins)
+      """
+    And the return code should be 0
+
+    When I try `wp eject --no-bundle --no-ci --keep-mu-plugins=no-mail.php`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/no-mail.php	custom (--keep-mu-plugins)
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/no-version.php	mu-plugin: not in any directory, kept in the repo
+      """
+    And STDERR should not contain:
+      """
+      no such mu-plugin
+      """
+    And the return code should be 0
+
+    When I try `wp eject --no-bundle --git-provider=github --apply --yes --no-git`
+    Then STDOUT should contain:
+      """
+      wp-content/mu-plugins/no-mail-1.0.0.zip
+      """
+    And STDOUT should contain:
+      """
+      wp-content/mu-plugins/site-tweaks.php	mu-plugin: not in any directory, kept in the repo
+      """
+    And the return code should be 0
+    And the wp-content/mu-plugins/no-mail.php file should not exist
+    And the wp-content/mu-plugins/site-tweaks.php file should exist
+    And the blueprint.json file should contain:
+      """
+      "path": "/vendor/mu-plugins/no-mail-1.0.0.zip"
+      """
+    And the blueprint.json file should contain:
+      """
+      "extractToPath": "/wordpress/wp-content/mu-plugins"
+      """
+    And the deploy/.deployignore file should contain:
+      """
+      /wp-content/mu-plugins/*.zip
+      """
+
+    When I run `wp --require=deploy/deploy.php vendor publish --no-push`
+    Then STDOUT should contain:
+      """
+      refs/tags/vendor/mu-plugin/no-mail/1.0.0
+      """
+
+    When I run `git ls-tree --name-only -r vendor/mu-plugin/no-mail/1.0.0`
+    Then STDOUT should be:
+      """
+      no-mail.php
+      """
+
+    When I run `rm wp-content/mu-plugins/no-mail-1.0.0.zip && wp --require=deploy/deploy.php vendor fetch`
+    And I run `unzip -l vendor/mu-plugins/no-mail-1.0.0.zip`
+    Then STDOUT should contain:
+      """
+       no-mail.php
+      """
+    And STDOUT should not contain:
+      """
+      no-mail/
+      """
+
   Scenario: --apply also removes core's index.php files, regenerable server data and empty folders
     Given an empty directory
     And WP files

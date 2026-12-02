@@ -56,6 +56,9 @@ class Command {
 	 * [--keep-themes=<slugs>]
 	 * : Comma-separated theme slugs to keep in the repo as custom.
 	 *
+	 * [--keep-mu-plugins=<slugs>]
+	 * : Comma-separated mu-plugins (file name, with or without .php) to keep in the repo. By default a single-file mu-plugin with a Version header is an external package (vendor/mu-plugins/<slug>-<version>.zip, branch vendor/mu-plugin/<slug>); mu-plugin folders, files without a version and Studio's files always stay in the repo.
+	 *
 	 * [--skip-core]
 	 * : With --no-bundle: verify core but never delete it (the blueprint still pins its version).
 	 *
@@ -258,9 +261,11 @@ class Command {
 		$core      = $inventory->core();
 		$plugins   = $inventory->plugins();
 		$themes    = $inventory->themes();
+		$mu        = $inventory->mu_plugins();
 
 		$this->mark_custom( $plugins, self::slugs( $assoc_args, 'plugin' ), 'plugin' );
 		$this->mark_custom( $themes, self::slugs( $assoc_args, 'theme' ), 'theme' );
+		$this->mark_custom( $mu, self::slugs( $assoc_args, 'mu-plugin' ), 'mu-plugin' );
 
 		$report   = (bool) Utils\get_flag_value( $assoc_args, 'report', true );
 		$progress = function ( $message ) use ( $json, $report ) {
@@ -284,12 +289,13 @@ class Command {
 			}
 		}
 
-		$packages = array_merge( array( $core ), array_values( $plugins ), array_values( $themes ) );
+		// mu-plugins are in no directory: nothing to verify.
+		$packages = array_merge( array( $core ), array_values( $plugins ), array_values( $themes ), array_values( $mu ) );
 
 		// Known differences: the package's known.yml plus --known files.
 		$known = Known::load( self::known_files( $assoc_args, $site ) );
 		foreach ( $packages as $package ) {
-			if ( Package::SOURCE_CUSTOM !== $package->source && ! $package->unverifiable ) {
+			if ( Package::SOURCE_CUSTOM !== $package->source && ! $package->unverifiable && Package::TYPE_MU_PLUGIN !== $package->type ) {
 				$known->apply( $package, $site->relative( $package->path ) );
 			}
 		}
@@ -421,7 +427,7 @@ class Command {
 			}
 			$git_for_bundle = $use_git && $dir_bundle;
 			// With git the external packages are published from their folders: no zips in the bundle.
-			$in_bundle = $this->bundle( $site, $core, $plugins, $themes, $kept, $writer, $ci, $vendor, $target, $log, $summary, $progress, $assoc_args, ! $git_for_bundle );
+			$in_bundle = $this->bundle( $site, $core, $plugins, $themes, $mu, $kept, $writer, $ci, $vendor, $target, $log, $summary, $progress, $assoc_args, ! $git_for_bundle );
 			if ( $git_for_bundle ) {
 				$summary['git'] = Git::prepare( $target, $deploy_branch, $vendor, $log, $git_branch, $external_dirs );
 			} elseif ( $use_git ) {
@@ -432,7 +438,7 @@ class Command {
 			if ( ! Utils\is_path_absolute( $output ) ) {
 				$output = $site->root . $output;
 			}
-			$writer->write( $writer->build( $core, $plugins, $themes ), $output );
+			$writer->write( $writer->build( $core, $plugins, $themes, array(), array(), $mu ), $output );
 			$summary['blueprint'] = $output;
 			$kept->add_created( $site->relative( $output ), 'blueprint: written' );
 			$log( '' );
@@ -489,7 +495,7 @@ class Command {
 
 			if ( $apply ) {
 				$summary['applied'] = true;
-				$this->apply( $site, $core, $plugins, $themes, $skip_core, $vendor, $assoc_args, $kept, $log, $published );
+				$this->apply( $site, $core, $plugins, $themes, $mu, $skip_core, $vendor, $assoc_args, $kept, $log, $published );
 			}
 		}
 
@@ -711,9 +717,10 @@ class Command {
 	 *
 	 * @param Package[] $plugins
 	 * @param Package[] $themes
+	 * @param Package[] $mu      Single-file mu-plugins.
 	 * @return array<string,bool> Not-ejected paths that are in the bundle (for the report).
 	 */
-	private function bundle( Site $site, Package $core, array $plugins, array $themes, Kept $kept, Blueprint $writer, $ci, $vendor, $target, $log, array &$summary, $progress, $assoc_args, $write_zips ) {
+	private function bundle( Site $site, Package $core, array $plugins, array $themes, array $mu, Kept $kept, Blueprint $writer, $ci, $vendor, $target, $log, array &$summary, $progress, $assoc_args, $write_zips ) {
 		$bundle    = new Bundle( $target );
 		$packer    = new Packer( $site, $vendor );
 		$in_bundle = array();
@@ -744,7 +751,7 @@ class Command {
 
 		// External packages, as zips where the blueprint expects them.
 		$zips = array();
-		foreach ( array_merge( array_values( $plugins ), array_values( $themes ) ) as $package ) {
+		foreach ( array_merge( array_values( $plugins ), array_values( $themes ), array_values( $mu ) ) as $package ) {
 			if ( Package::SOURCE_EXTERNAL === $package->source && ! $write_zips ) {
 				$kept->add( $site->relative( $package->path ), "external package: published on branch vendor/{$package->type}/{$package->slug}, tag {$package->version} (not in the bundle)" );
 			} elseif ( Package::SOURCE_EXTERNAL === $package->source ) {
@@ -758,14 +765,14 @@ class Command {
 			}
 		}
 
-		$blueprint = $writer->build( $core, $plugins, $themes, $before, $after );
+		$blueprint = $writer->build( $core, $plugins, $themes, $before, $after, $mu );
 		$bundle->add_string( 'blueprint.json', Blueprint::json( $blueprint ) );
 		$kept->add_created( 'blueprint.json', 'blueprint: written' );
 		$in_bundle['blueprint.json'] = true;
 		$is_dir                      = function ( $path ) use ( $site ) {
 			return is_dir( $site->root . $path );
 		};
-		$info                        = $this->readme_info( $site, $core, array_merge( array( $core ), array_values( $plugins ), array_values( $themes ) ), array_merge( $kept->code(), $after ), $ci, $assoc_args );
+		$info                        = $this->readme_info( $site, $core, array_merge( array( $core ), array_values( $plugins ), array_values( $themes ), array_values( $mu ) ), array_merge( $kept->code(), $after ), $ci, $assoc_args );
 		foreach ( Repository::files( array_merge( $kept->code(), $after ), $ci ? $ci->ci_file() : null, $is_dir, $info ) as $path => $content ) {
 			$bundle->add_string( $path, $content );
 			$kept->add_created( $path, 'repository: written' );
@@ -791,7 +798,7 @@ class Command {
 		return $in_bundle;
 	}
 
-	private function apply( Site $site, Package $core, array $plugins, array $themes, $skip_core, $vendor, $assoc_args, Kept $kept, $log, array $published = array() ) {
+	private function apply( Site $site, Package $core, array $plugins, array $themes, array $mu, $skip_core, $vendor, $assoc_args, Kept $kept, $log, array $published = array() ) {
 		$studio = is_file( $site->content_dir . '/mu-plugins/99-studio-loader.php' );
 		$prompt = 'Delete the verified files and pack the external packages?';
 		if ( ! $skip_core ) {
@@ -803,12 +810,13 @@ class Command {
 
 		$packer  = new Packer( $site, $vendor );
 		$zips    = array(
-			'plugin' => array(),
-			'theme'  => array(),
+			'plugin'    => array(),
+			'theme'     => array(),
+			'mu-plugin' => array(),
 		);
 		$deleted = 0;
 
-		foreach ( array_merge( array_values( $plugins ), array_values( $themes ) ) as $package ) {
+		foreach ( array_merge( array_values( $plugins ), array_values( $themes ), array_values( $mu ) ) as $package ) {
 			$key = "{$package->type}/{$package->slug}/{$package->version}";
 			if ( Package::SOURCE_EXTERNAL === $package->source && isset( $published[ $key ] ) ) {
 				// On its branch and tag already: the folder can go, no zip needed.
@@ -823,7 +831,7 @@ class Command {
 			}
 		}
 
-		$all_zips = array_merge( $zips['plugin'], $zips['theme'] );
+		$all_zips = array_merge( $zips['plugin'], $zips['theme'], $zips['mu-plugin'] );
 		if ( $all_zips ) {
 			$md = $packer->write_instructions( $site->content_dir, array_map( array( $site, 'relative' ), $all_zips ) );
 			$kept->add_created( $site->relative( $md ), 'instructions: publish the external packages with `vendor publish`' );
@@ -898,9 +906,13 @@ class Command {
 		return $files;
 	}
 
-	/** --keep-plugins / --keep-themes, comma-separated. */
+	/** --keep-plugins / --keep-themes / --keep-mu-plugins (a mu-plugin with or without .php), comma-separated. */
 	private static function slugs( $assoc_args, $type ) {
 		$value = (string) Utils\get_flag_value( $assoc_args, "keep-{$type}s", '' );
-		return array_values( array_unique( array_filter( array_map( 'trim', explode( ',', $value ) ) ) ) );
+		$slugs = array_map( 'trim', explode( ',', $value ) );
+		if ( 'mu-plugin' === $type ) {
+			$slugs = preg_replace( '/\.php$/i', '', $slugs );
+		}
+		return array_values( array_unique( array_filter( $slugs ) ) );
 	}
 }

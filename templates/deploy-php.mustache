@@ -110,6 +110,15 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		/** @var bool The deploy finished. */
 		private $done = false;
 
+		/** @var string[] Absolute paths of the zips `vendor fetch` wrote in this run. */
+		private $fetched_zips = array();
+
+		/** @var string[] Absolute paths of the folders `vendor fetch` created in this run. */
+		private $fetched_dirs = array();
+
+		/** @var string[] Tags `vendor fetch` fetched from the remote in this run. */
+		private $fetched_tags = array();
+
 		/**
 		 * @param string|null $root Repository root; default: the folder above deploy/.
 		 */
@@ -154,6 +163,10 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		 * @when before_wp_load
 		 */
 		public function build( $args, $assoc_args ) {
+			$this->resolve_build( $assoc_args, true );
+			if ( $this->into_root ) {
+				register_shutdown_function( array( $this, 'clean_fetched' ) );
+			}
 			$this->make_build( $assoc_args, true );
 			if ( $this->into_root ) {
 				$this->merge_into_root( $assoc_args );
@@ -194,6 +207,13 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			self::remove( $this->build . '/wp-config.php' );
 			self::remove( $this->build . '/wp-content/db.php' );
 			self::remove( $this->build . '/wp-content/database' );
+
+			// The WordPress zip ships default plugins and themes (akismet, hello-dolly,
+			// twenty*): only what blueprint.json puts in place stays.
+			$pruned = $this->prune_unlisted( $this->build . '/wp-content' );
+			if ( $pruned ) {
+				WP_CLI::log( 'Not in blueprint.json, left out: ' . implode( ', ', $pruned ) );
+			}
 
 			if ( is_dir( 'wp-content' ) ) {
 				WP_CLI::log( "Adding the repository's own code..." );
@@ -511,25 +531,38 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 				if ( is_file( $zip['path'] ) ) {
 					continue;
 				}
-				if ( ! is_dir( dirname( $zip['path'] ) ) ) {
-					mkdir( dirname( $zip['path'] ), 0755, true );
-				}
+				$this->make_dir( dirname( $zip['path'] ) );
 				$local = "wp-content/{$zip['type']}s/{$zip['file']}";
 				if ( is_file( $local ) ) {
 					copy( $local, $zip['path'] );
+					$this->fetched_zips[] = $this->root . '/' . $zip['path'];
 					WP_CLI::log( "External {$zip['slug']} {$zip['version']}: {$local}" );
 					continue;
 				}
 				self::need( 'git', 'the external packages are rebuilt from their tags' );
-				$tag = self::VENDOR_REF . "/{$zip['type']}/{$zip['slug']}/{$zip['version']}";
+				$tag   = self::VENDOR_REF . "/{$zip['type']}/{$zip['slug']}/{$zip['version']}";
+				$cache = $this->vendor_cache_key( $remote, $zip );
+				if ( $cache && WP_CLI::get_cache()->export( $cache, $zip['path'] ) ) {
+					$this->fetched_zips[] = $this->root . '/' . $zip['path'];
+					WP_CLI::log( "External {$zip['slug']} {$zip['version']}: WP-CLI cache" );
+					continue;
+				}
 				if ( ! self::git_ok( array( 'rev-parse', '--verify', '--quiet', "refs/tags/{$tag}" ) ) ) {
-					self::git_ok( array( 'fetch', '--depth', '1', '--no-tags', $remote, "refs/tags/{$tag}:refs/tags/{$tag}" ) );
+					if ( self::git_ok( array( 'fetch', '--depth', '1', '--no-tags', $remote, "refs/tags/{$tag}:refs/tags/{$tag}" ) ) ) {
+						$this->fetched_tags[] = $tag;
+					}
 				}
 				if ( ! self::git_ok( array( 'rev-parse', '--verify', '--quiet', "refs/tags/{$tag}" ) ) ) {
 					$missing[] = "{$zip['path']}: no tag {$tag} here or on {$remote}";
 					continue;
 				}
-				self::quiet( array( 'git', 'archive', '--format=zip', "--prefix={$zip['slug']}/", '-o', $zip['path'], "refs/tags/{$tag}" ) );
+				// A mu-plugin is one file loaded from mu-plugins/ itself: no folder around it.
+				$prefix = 'mu-plugin' === $zip['type'] ? '' : "{$zip['slug']}/";
+				self::quiet( array( 'git', 'archive', '--format=zip', "--prefix={$prefix}", '-o', $zip['path'], "refs/tags/{$tag}" ) );
+				$this->fetched_zips[] = $this->root . '/' . $zip['path'];
+				if ( $cache ) {
+					WP_CLI::get_cache()->import( $cache, $zip['path'] );
+				}
 				WP_CLI::log( "External {$zip['slug']} {$zip['version']}: tag {$tag}" );
 			}
 			if ( $missing ) {
@@ -550,7 +583,7 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		 * ## OPTIONS
 		 *
 		 * [<path>...]
-		 * : Zips, or package folders (wp-content/plugins/acme), to publish. Default: the zips in vendor/{plugins,themes}/ and wp-content/{plugins,themes}/.
+		 * : Zips, package folders (wp-content/plugins/acme) or mu-plugin files (wp-content/mu-plugins/acme.php), to publish. Default: the zips in vendor/{plugins,themes,mu-plugins}/ and wp-content/{plugins,themes,mu-plugins}/.
 		 *
 		 * [--remote=<remote>]
 		 * : Git remote to push to (DEPLOY_REMOTE).
@@ -634,11 +667,14 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		/**
 		 * Put the site's code back in this folder.
 		 *
-		 * Runs `build` (external zips from vendor/, wp-content/ or the tags), then
+		 * Runs `build` (external zips from vendor/, wp-content/, WP-CLI's cache or
+		 * the tags; only the plugins and themes blueprint.json installs), then
 		 * copies build/ into the repository root without deleting anything and
 		 * minus deploy/.deployignore (wp-config.php, the Studio SQLite files,
 		 * deploy/ and .git stay as they are). The restored files stay out of git
-		 * thanks to .gitignore.
+		 * thanks to .gitignore. At the end, also on failure, it removes the zips
+		 * it wrote in vendor/ and the vendor/* tags it fetched (not those that were
+		 * already there).
 		 *
 		 * ## OPTIONS
 		 *
@@ -663,6 +699,7 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		public function restore( $args, $assoc_args ) {
 			chdir( $this->root );
 			if ( \WP_CLI\Utils\get_flag_value( $assoc_args, 'build', true ) ) {
+				register_shutdown_function( array( $this, 'clean_fetched' ) );
 				$this->make_build( $assoc_args, true );
 			} else {
 				$this->resolve_build( $assoc_args, true );
@@ -674,12 +711,141 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 		}
 
 		/**
+		 * Removes the plugins and themes of the build that blueprint.json does not
+		 * install nor write. The repository's own code is laid over the build after.
+		 *
+		 * @return string[] What was removed (plugins/<name>, themes/<name>).
+		 */
+		private function prune_unlisted( $content ) {
+			$blueprint = json_decode( (string) file_get_contents( 'blueprint.json' ), true );
+			$listed    = array();
+			foreach ( isset( $blueprint['steps'] ) ? (array) $blueprint['steps'] : array() as $step ) {
+				if ( ! is_array( $step ) || ! isset( $step['step'] ) ) {
+					continue;
+				}
+				if ( in_array( $step['step'], array( 'installPlugin', 'installTheme' ), true ) ) {
+					$kind = 'installPlugin' === $step['step'] ? 'plugins' : 'themes';
+					$data = array();
+					foreach ( 'plugins' === $kind ? array( 'pluginData', 'pluginZipFile' ) : array( 'themeData', 'themeZipFile' ) as $key ) {
+						if ( isset( $step[ $key ] ) && is_array( $step[ $key ] ) ) {
+							$data = $step[ $key ];
+							break;
+						}
+					}
+					$slug = self::resource_slug( $data );
+					if ( '' !== $slug ) {
+						$listed[ "{$kind}/{$slug}" ] = true;
+					}
+				} elseif ( isset( $step['path'] ) && is_string( $step['path'] ) && preg_match( '#^/?wordpress/wp-content/(plugins|themes)/([^/]+)#', $step['path'], $match ) ) {
+					$listed[ "{$match[1]}/{$match[2]}" ] = true; // writeFile/mkdir of a package the blueprint carries.
+				}
+			}
+			$pruned = array();
+			foreach ( array( 'plugins', 'themes' ) as $kind ) {
+				$names = is_dir( "{$content}/{$kind}" ) ? scandir( "{$content}/{$kind}" ) : false;
+				foreach ( false === $names ? array() : $names as $name ) {
+					if ( '' === $name || '.' === $name[0] || 'index.php' === $name || isset( $listed[ "{$kind}/{$name}" ] ) ) {
+						continue;
+					}
+					self::remove( "{$content}/{$kind}/{$name}" );
+					$pruned[] = "{$kind}/{$name}";
+				}
+			}
+			return $pruned;
+		}
+
+		/** The folder a plugin or theme resource installs into: its slug. */
+		private static function resource_slug( array $data ) {
+			if ( isset( $data['slug'] ) && is_string( $data['slug'] ) ) {
+				return $data['slug'];
+			}
+			if ( isset( $data['url'] ) && is_string( $data['url'] ) ) {
+				// downloads.wordpress.org/<type>/<slug>[.<version>].zip: directory slugs have no dots.
+				$file = basename( (string) parse_url( $data['url'], PHP_URL_PATH ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- No WordPress loaded.
+				return (string) strtok( $file, '.' );
+			}
+			if ( isset( $data['path'] ) && is_string( $data['path'] ) && preg_match( '#([^/]+)-\d[^/]*\.zip$#', $data['path'], $match ) ) {
+				return $match[1]; // vendor/<type>s/<slug>-<version>.zip.
+			}
+			return '';
+		}
+
+		/**
+		 * WP-CLI cache key of an external zip (WP_CLI_CACHE_DIR, ~/.wp-cli/cache):
+		 * a version is published once (`vendor publish` refuses other files under
+		 * the same tag), so it never changes for one repository. Keyed by the
+		 * remote's URL, as two repositories may use the same slug and version.
+		 *
+		 * @return string|null Null without a remote URL or a cache.
+		 */
+		private function vendor_cache_key( $remote, array $zip ) {
+			list( $code, $url ) = self::capture( array( 'git', 'remote', 'get-url', $remote ) );
+			$url                = trim( $url );
+			if ( 0 !== $code || '' === $url || ! WP_CLI::get_cache()->is_enabled() ) {
+				return null;
+			}
+			return 'eject-vendor/' . substr( md5( $url ), 0, 12 ) . "/{$zip['type']}/" . preg_replace( '/[^a-z0-9._-]/', '-', strtolower( $zip['file'] ) );
+		}
+
+		/** mkdir -p that remembers each folder it creates, for clean_fetched(). */
+		private function make_dir( $dir ) {
+			$missing = array();
+			$path    = $dir;
+			while ( '' !== $path && '.' !== $path && ! is_dir( $path ) ) {
+				$missing[] = $path;
+				$path      = dirname( $path );
+			}
+			if ( ! $missing ) {
+				return;
+			}
+			mkdir( $dir, 0755, true );
+			foreach ( $missing as $path ) {
+				$this->fetched_dirs[] = $this->root . '/' . $path;
+			}
+		}
+
+		/**
+		 * Runs at the end of `restore` (also when it fails): removes what `vendor
+		 * fetch` brought in for the build: the zips it wrote, the folders it
+		 * created (when empty) and the tags it fetched. Zips, tags and branches that
+		 * were already here stay: they may be the only copy of an unpublished package.
+		 */
+		public function clean_fetched() {
+			$cwd = getcwd();
+			chdir( $this->root );
+			foreach ( $this->fetched_zips as $zip ) {
+				if ( is_file( $zip ) ) {
+					unlink( $zip );
+				}
+			}
+			foreach ( $this->fetched_dirs as $dir ) { // Deepest first: the order make_dir() recorded them in.
+				if ( is_dir( $dir ) && array( '.', '..' ) === array_values( (array) scandir( $dir ) ) ) {
+					rmdir( $dir );
+				}
+			}
+			foreach ( $this->fetched_tags as $tag ) {
+				self::git_ok( array( 'tag', '-d', $tag ) );
+			}
+			$zips = count( $this->fetched_zips );
+			$tags = count( $this->fetched_tags );
+			if ( $zips || $tags ) {
+				WP_CLI::log( "Removed what the build fetched: {$zips} external zip(s) in " . self::VENDOR_PATH . "/, {$tags} tag(s)." );
+			}
+			$this->fetched_zips = array();
+			$this->fetched_dirs = array();
+			$this->fetched_tags = array();
+			if ( $cwd ) {
+				chdir( $cwd );
+			}
+		}
+
+		/**
 		 * Commits one zip, or one package folder, to its orphan branch and tags it.
 		 *
 		 * @return array{key:string,refs:string[]} "type/slug/version" and the refs to push (none when already published).
 		 */
 		private function publish_source( $zip ) {
-			$is_dir = is_dir( $zip );
+			$is_dir = is_dir( $zip ) || '.php' === substr( $zip, -4 );
 			$info   = $is_dir ? self::dir_package( $zip ) : self::zip_package( $zip, true );
 			$key    = "{$info['type']}/{$info['slug']}/{$info['version']}";
 			$branch = self::VENDOR_REF . "/{$info['type']}/{$info['slug']}";
@@ -691,11 +857,16 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			self::remove( $tmp );
 			mkdir( $tmp, 0755, true );
 			$work = $tmp . '/' . $info['slug'];
-			if ( $is_dir ) {
+			// A mu-plugin is one file at the branch root (WordPress loads mu-plugins/*.php only).
+			$is_mu = 'mu-plugin' === $info['type'];
+			if ( $is_mu && $is_dir ) {
+				mkdir( $work, 0755, true );
+				copy( $zip, $work . '/' . basename( $zip ) );
+			} elseif ( $is_dir ) {
 				self::copy_tree( $zip, $work );
 			} else {
 				$archive = new ZipArchive();
-				if ( true !== $archive->open( $zip ) || ! $archive->extractTo( $tmp ) ) {
+				if ( true !== $archive->open( $zip ) || ! $archive->extractTo( $is_mu ? $work : $tmp ) ) {
 					WP_CLI::error( "Could not extract {$zip}." );
 				}
 				$archive->close();
@@ -796,7 +967,7 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			$prefix = trim( self::VENDOR_PATH, '/' ) . '/';
 			foreach ( array_unique( $paths ) as $path ) {
 				$path = ltrim( $path, '/' );
-				if ( 0 !== strpos( $path, $prefix ) || ! preg_match( '#/(plugin|theme)s/([^/]+)-(\d[^/]*)\.zip$#', $path, $match ) ) {
+				if ( 0 !== strpos( $path, $prefix ) || ! preg_match( '#/(mu-plugin|plugin|theme)s/([^/]+)-(\d[^/]*)\.zip$#', $path, $match ) ) {
 					continue;
 				}
 				$zips[] = array(
@@ -810,11 +981,11 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			return $zips;
 		}
 
-		/** Zips waiting to be published: vendor/{plugins,themes}/*.zip and wp-content/{plugins,themes}/*.zip. */
+		/** Zips waiting to be published: vendor/{plugins,themes,mu-plugins}/*.zip and the same in wp-content/. */
 		private static function pending_zips() {
 			$zips = array();
 			foreach ( array( trim( self::VENDOR_PATH, '/' ), 'wp-content' ) as $base ) {
-				foreach ( array( 'plugins', 'themes' ) as $kind ) {
+				foreach ( array( 'plugins', 'themes', 'mu-plugins' ) as $kind ) {
 					foreach ( (array) glob( "{$base}/{$kind}/*.zip" ) as $zip ) {
 						$zips[] = $zip;
 					}
@@ -823,9 +994,35 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 			return $zips;
 		}
 
+		/**
+		 * A single-file mu-plugin: its slug is the file name, its version the Version header.
+		 *
+		 * @param string $file Its path (for a zip: <zip>:<file in the zip>).
+		 * @param string $head The first bytes of the file.
+		 * @return array{type:string,slug:string,version:string}|null
+		 */
+		private static function mu_package( $file, $head, $stop_on_error ) {
+			$slug = basename( (string) preg_replace( '#^.*:#', '', $file ), '.php' );
+			$ok   = '.php' === substr( $file, -4 ) && preg_match( '/^[ \t\/*#@]*Version:\s*(\S+)/mi', $head, $match ) && preg_match( '#^[A-Za-z0-9._-]+$#', $slug . $match[1] );
+			if ( ! $ok ) {
+				if ( $stop_on_error ) {
+					WP_CLI::error( "{$file}: a mu-plugin is one .php file with a Version header (a zip holds just that file at its root)." );
+				}
+				return null;
+			}
+			return array(
+				'type'    => 'mu-plugin',
+				'slug'    => $slug,
+				'version' => $match[1],
+			);
+		}
+
 		/** Type, slug (the folder's name) and version (the plugin header or the theme's style.css) of a package folder. */
 		private static function dir_package( $dir ) {
-			$dir  = rtrim( $dir, '/' );
+			$dir = rtrim( $dir, '/' );
+			if ( '.php' === substr( $dir, -4 ) && is_file( $dir ) ) {
+				return self::mu_package( $dir, (string) file_get_contents( $dir, false, null, 0, 8192 ), true );
+			}
 			$slug = basename( $dir );
 			$type = 'themes' === basename( dirname( $dir ) ) ? 'theme' : 'plugin';
 			if ( is_file( $dir . '/style.css' ) && preg_match( '/^[ \t\/*#@]*Theme Name:/mi', (string) file_get_contents( $dir . '/style.css', false, null, 0, 8192 ) ) ) {
@@ -887,6 +1084,13 @@ if ( ! class_exists( 'CI_Deploy_Command' ) ) {
 					WP_CLI::error( "Could not open {$zip}." );
 				}
 				return null;
+			}
+			if ( false !== strpos( $zip, '/mu-plugins/' ) ) {
+				// One <slug>.php at the zip root.
+				$name = 1 === $archive->numFiles ? (string) $archive->getNameIndex( 0 ) : ''; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- ZipArchive property.
+				$head = '' !== $name ? substr( (string) $archive->getFromIndex( 0 ), 0, 8192 ) : '';
+				$archive->close();
+				return self::mu_package( $zip . ':' . $name, $head, $stop_on_error );
 			}
 			$type = false !== strpos( $zip, '/themes/' ) ? 'theme' : 'plugin';
 			$slug = '';

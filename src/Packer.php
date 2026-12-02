@@ -21,24 +21,28 @@ class Packer {
 
 	/**
 	 * Zips an external package next to its directory (<slug>/ at the zip root), checks
-	 * the zip holds every file, then removes the directory.
+	 * the zip holds every file, then removes the directory (the file of a mu-plugin).
 	 *
 	 * @return string Path of the zip.
 	 */
 	public function pack( Package $package ) {
 		$zip = $this->zip_to( $package, dirname( $package->path ) . '/' . $package->zip_name() );
-		self::remove_tree( $package->path );
+		$this->remove_package( $package );
 		return $zip;
 	}
 
 	/**
-	 * Zips a package (<slug>/ at the zip root) to a given path and checks the zip
-	 * holds every file. The package directory is left untouched.
+	 * Zips a package (<slug>/ at the zip root; a mu-plugin's file alone at the root,
+	 * as WordPress loads mu-plugins/*.php only) to a given path and checks the zip
+	 * holds every file. The package is left untouched.
 	 *
 	 * @return string Path of the zip.
 	 */
 	public function zip_to( Package $package, $zip ) {
-		$files = Inventory::files( $package->path );
+		$is_file = is_file( $package->path );
+		$files   = $is_file ? array( basename( $package->path ) ) : Inventory::files( $package->path );
+		$base    = $is_file ? dirname( $package->path ) : $package->path;
+		$prefix  = $is_file ? '' : $package->slug . '/';
 		if ( ! is_dir( dirname( $zip ) ) ) {
 			mkdir( dirname( $zip ), 0755, true );
 		}
@@ -48,7 +52,7 @@ class Packer {
 			WP_CLI::error( "Could not create {$zip}." );
 		}
 		foreach ( $files as $file ) {
-			$archive->addFile( $package->path . '/' . $file, $package->slug . '/' . $file );
+			$archive->addFile( $base . '/' . $file, $prefix . $file );
 		}
 		$archive->close();
 
@@ -173,8 +177,12 @@ MD;
 		return $content_dir . '/EJECT.md';
 	}
 
-	/** Deletes a package's folder (after it was published, or zipped). */
+	/** Deletes a package's folder, or a mu-plugin's file (after it was published, or zipped). */
 	public function remove_package( Package $package ) {
+		if ( is_file( $package->path ) ) {
+			unlink( $package->path );
+			return;
+		}
 		self::remove_tree( $package->path );
 	}
 

@@ -10,12 +10,14 @@ class Package {
 	const TYPE_CORE   = 'core';
 	const TYPE_PLUGIN = 'plugin';
 	const TYPE_THEME  = 'theme';
+	/** A single-file mu-plugin with a Version header (folders stay in the repo, see Kept). */
+	const TYPE_MU_PLUGIN = 'mu-plugin';
 
 	/** Downloadable again from wordpress.org: ejected. */
 	const SOURCE_ORG = 'wordpress.org';
 	/** Not in the wordpress.org directory (premium, private, host-specific): packed as a zip, then kept on its own orphan branch with a tag per version. */
 	const SOURCE_EXTERNAL = 'external';
-	/** Listed in --keep-plugins/--keep-themes: kept in the project repo. */
+	/** Listed in --keep-plugins/--keep-themes/--keep-mu-plugins: kept in the project repo. */
 	const SOURCE_CUSTOM = 'custom';
 
 	const STATUS_OK      = 'ok';
@@ -30,7 +32,7 @@ class Package {
 	public $name = '';
 	/** @var string */
 	public $version = '';
-	/** @var string Absolute directory of the package (ABSPATH for core). */
+	/** @var string Absolute directory of the package (ABSPATH for core; the file of a mu-plugin). */
 	public $path;
 	/** @var string Plugin main file relative to the plugins dir, e.g. "akismet/akismet.php". */
 	public $main = '';

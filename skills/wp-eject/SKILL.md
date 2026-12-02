@@ -51,7 +51,8 @@ Verification takes about 2–3 minutes for a site with ~30 packages.
    to start the repository directly. Paths are relative to the site root. In
    Studio's `studio wp`, only paths inside the site folder can be written.
 2. **Read the report** (see below) and decide what is the client's own code:
-   `--keep-plugins=a,b --keep-themes=c`. These are kept as *custom*: not
+   `--keep-plugins=a,b --keep-themes=c` (and `--keep-mu-plugins=d` for a
+   single-file mu-plugin with a version, external by default). These are kept as *custom*: not
    verified, not ejected, copied into the bundle as they are. Run again with them.
 3. **Active plugins/theme:** by default no database is used and no site code
    runs, so the blueprint activates nothing. If the site has a working database
@@ -113,6 +114,8 @@ Downloads are cached in `~/.wp-cli/cache` (`--no-cache` to skip).
 
 - `wp --require=deploy/deploy.php restore`: undoes the eject locally (builds and
   copies the site's code back; `wp-config.php` and the local database untouched).
+  Only the plugins and themes in `blueprint.json` come back; at the end it removes
+  the zips and `vendor/*` tags it fetched for the build (not those already there).
 - `wp --require=deploy/deploy.php vendor publish [--no-push]`: external zips →
   orphan branches + tags. Never rewrites a published version.
 - `wp --require=deploy/deploy.php vendor list`: what is published and what is pending.

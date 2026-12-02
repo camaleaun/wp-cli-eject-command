@@ -35,8 +35,10 @@ class Blueprint {
 	 *                                the installs: custom packages, mu-plugins, drop-ins, translations.
 	 * @param string[]  $files_after  Bundle mode: files inside installed packages (added files),
 	 *                                written after the installs so these do not overwrite them.
+	 * @param Package[] $mu_plugins   Single-file mu-plugins: the external ones are unzipped into
+	 *                                wp-content/mu-plugins (the custom ones are site code).
 	 */
-	public function build( Package $core, array $plugins, array $themes, array $files_before = array(), array $files_after = array() ) {
+	public function build( Package $core, array $plugins, array $themes, array $files_before = array(), array $files_after = array(), array $mu_plugins = array() ) {
 		$steps = array();
 
 		if ( 'en_US' !== $this->site->locale && '' !== $this->site->locale ) {
@@ -59,6 +61,20 @@ class Blueprint {
 		}
 
 		$steps = array_merge( $steps, self::write_steps( $files_before ) );
+
+		ksort( $mu_plugins );
+		foreach ( $mu_plugins as $mu ) {
+			if ( Package::SOURCE_EXTERNAL === $mu->source ) {
+				$steps[] = array(
+					'step'          => 'unzip',
+					'zipFile'       => array(
+						'resource' => 'bundled',
+						'path'     => '/' . $this->vendor_path . '/mu-plugins/' . $mu->zip_name(),
+					),
+					'extractToPath' => '/wordpress/wp-content/mu-plugins',
+				);
+			}
+		}
 
 		foreach ( $this->theme_order( $themes ) as $theme ) {
 			$step = $this->install_step( $theme, $theme->slug === $this->site->stylesheet );
