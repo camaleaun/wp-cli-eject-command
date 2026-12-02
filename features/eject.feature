@@ -1929,7 +1929,7 @@ Feature: Eject a WordPress site into a blueprint
     And WP files
     And I try `wp eject --git-provider=github --bundle=repo`
     And the return code should be 0
-    And I run `git -C repo mv deploy/.deployignore deploy/deployignore && printf '%s\n' '/mine' >> repo/deploy/deployignore && git -C repo commit -qam 'Earlier version'`
+    And I run `git -C repo mv deploy/.deployignore deploy/deployignore && printf '%s\n' '/mine' >> repo/deploy/deployignore && git -C repo -c user.name=t -c user.email=t@t commit -qam 'Earlier version'`
 
     When I try `wp eject --update-deploy --git-provider=github --path=repo`
     And the return code should be 0
