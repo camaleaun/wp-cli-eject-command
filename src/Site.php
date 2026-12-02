@@ -55,7 +55,7 @@ class Site {
 			$site->plugins_dir = rtrim( WP_PLUGIN_DIR, '/' );
 			$site->themes_dir  = rtrim( get_theme_root(), '/' );
 			$site->wp_version  = get_bloginfo( 'version' );
-			$site->locale      = get_locale();
+			$site->locale      = self::checked_locale( get_locale(), $site->wp_version );
 			$site->multisite   = is_multisite();
 			$site->stylesheet  = get_stylesheet();
 			$site->template    = get_template();
@@ -69,7 +69,7 @@ class Site {
 
 		$versions          = self::read_version_file( $site->root . 'wp-includes/version.php' );
 		$site->wp_version  = $versions['wp_version'];
-		$site->locale      = $versions['locale'];
+		$site->locale      = self::checked_locale( $versions['locale'], $site->wp_version );
 		$site->content_dir = $site->root . 'wp-content';
 		$site->plugins_dir = $site->content_dir . '/plugins';
 		$site->themes_dir  = $site->content_dir . '/themes';
@@ -104,6 +104,15 @@ class Site {
 	/** Relative path from ABSPATH, for messages. */
 	public function relative( $path ) {
 		return 0 === strpos( $path, $this->root ) ? substr( $path, strlen( $this->root ) ) : $path;
+	}
+
+	/** A site language without a WordPress translation (WPLANG 'en') is treated as en_US. */
+	private static function checked_locale( $locale, $wp_version ) {
+		list( $checked, $warning ) = Translations::resolve( $locale, $wp_version );
+		if ( '' !== $warning ) {
+			WP_CLI::warning( $warning );
+		}
+		return $checked;
 	}
 
 	private static function read_version_file( $file ) {

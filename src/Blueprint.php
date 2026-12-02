@@ -137,18 +137,42 @@ class Blueprint {
 
 	/**
 	 * Brings a blueprint.json written by an earlier version up to date: a `meta` without
-	 * `author` is invalid for Playground (build-snapshot refuses it), so it is removed.
+	 * `author` is invalid for Playground (build-snapshot refuses it), so it is removed; a
+	 * setSiteLanguage step for a language without a WordPress translation (WPLANG 'en')
+	 * fails the build, so it is removed too.
 	 *
-	 * @return bool True when the file was changed.
+	 * @return string[] What was changed; empty when the file was left alone.
 	 */
 	public static function migrate( $file ) {
 		$data = json_decode( (string) file_get_contents( $file ) );
-		if ( ! is_object( $data ) || ! isset( $data->meta ) || ( is_object( $data->meta ) && isset( $data->meta->author ) ) ) {
-			return false;
+		if ( ! is_object( $data ) ) {
+			return array();
 		}
-		unset( $data->meta );
-		file_put_contents( $file, self::encode( $data ) );
-		return true;
+		$changes = array();
+		if ( isset( $data->meta ) && ! ( is_object( $data->meta ) && isset( $data->meta->author ) ) ) {
+			unset( $data->meta );
+			$changes[] = 'removed meta: Playground requires meta.author';
+		}
+		if ( isset( $data->steps ) && is_array( $data->steps ) ) {
+			$wp      = isset( $data->preferredVersions->wp ) ? (string) $data->preferredVersions->wp : ''; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- Playground key.
+			$version = preg_match( '#wordpress-(\d[^/]*)\.zip$#', $wp, $match ) ? $match[1] : $wp;
+			$steps   = array();
+			foreach ( $data->steps as $step ) {
+				if ( is_object( $step ) && isset( $step->step, $step->language ) && 'setSiteLanguage' === $step->step ) {
+					list( $locale ) = Translations::resolve( $step->language, $version );
+					if ( 'en_US' === $locale ) {
+						$changes[] = "removed setSiteLanguage '{$step->language}': no WordPress {$version} translation";
+						continue;
+					}
+				}
+				$steps[] = $step;
+			}
+			$data->steps = $steps;
+		}
+		if ( $changes ) {
+			file_put_contents( $file, self::encode( $data ) );
+		}
+		return $changes;
 	}
 
 	/**

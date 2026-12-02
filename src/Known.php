@@ -82,7 +82,7 @@ class Known {
 		}
 	}
 
-	/** @return string[] rsync patterns for deploy/deployignore. */
+	/** @return string[] rsync patterns for deploy/.deployignore. */
 	public function protected_paths() {
 		return array_values( array_unique( $this->protect ) );
 	}

@@ -36,7 +36,8 @@ class Command {
 	 *
 	 * Studio files (SQLite drop-in, database, mu-plugins, AGENTS.md…),
 	 * wp-config.php, uploads and leftovers are never ejected nor bundled; the
-	 * "Not ejected" table at the end says why.
+	 * "Not ejected" table at the end says why. The "Created" table before it
+	 * lists the files wp eject wrote (blueprint, repository and pipeline files).
 	 *
 	 * ## OPTIONS
 	 *
@@ -104,7 +105,7 @@ class Command {
 	 * : Alias of --git-staging-branch.
 	 *
 	 * [--deploy-delete=<mode>]
-	 * : What the deploy may delete on the server (DEPLOY_DELETE in the CI file, editable there): mirror (server equals the build, except deploy/deployignore), packages (only inside each plugin/theme/core directory of the build) or none.
+	 * : What the deploy may delete on the server (DEPLOY_DELETE in the CI file, editable there): mirror (server equals the build, except deploy/.deployignore), packages (only inside each plugin/theme/core directory of the build) or none.
 	 * ---
 	 * default: mirror
 	 * options:
@@ -129,7 +130,7 @@ class Command {
 	 * ---
 	 *
 	 * [--update-deploy]
-	 * : Regenerate the deploy files of an already ejected repository (deploy/deploy.php, deploy/README.md, the CI file, .gitignore, .editorconfig and README.md) from its blueprint.json and git, and bring an outdated blueprint.json up to date (a `meta` without `author` is removed), without verifying anything and without the WordPress core. Run it in the repository (or give WP-CLI's --path). deploy/config.yml and deploy/deployignore are yours and are never touched. Needs --git-provider, and --git-deploy-branch/--git-staging-branch if they are not the defaults.
+	 * : Regenerate the deploy files of an already ejected repository (deploy/deploy.php, deploy/README.md, the CI file, .gitignore, .editorconfig and README.md) from its blueprint.json and git, and bring an outdated blueprint.json up to date (a `meta` without `author` is removed), without verifying anything and without the WordPress core. Run it in the repository (or give WP-CLI's --path). deploy/config.yml and deploy/.deployignore are yours and their content is never touched (a deploy/deployignore of an earlier version is renamed to deploy/.deployignore). Needs --git-provider, and --git-deploy-branch/--git-staging-branch if they are not the defaults.
 	 *
 	 * [--git-origin-branch=<name>]
 	 * : The branch the work branch is made from, checked out first (the working tree must be clean). Default: the branch checked out.
@@ -147,7 +148,7 @@ class Command {
 	 * ---
 	 *
 	 * [--report]
-	 * : Print the package table, the file lists and the "Not ejected" table. --no-report prints only the verification progress, errors, warnings and the summary.
+	 * : Print the package table, the file lists and the "Created" and "Not ejected" tables. --no-report prints only the verification progress, errors, warnings and the summary.
 	 * ---
 	 * default: true
 	 * ---
@@ -231,6 +232,12 @@ class Command {
 			$git_branch = Git::DEFAULT_BRANCH;
 		}
 
+		$log = function ( $message ) use ( $json ) {
+			if ( ! $json ) {
+				WP_CLI::log( $message );
+			}
+		};
+
 		$site   = Site::detect( (bool) Utils\get_flag_value( $assoc_args, 'db', false ) );
 		$origin = (string) Utils\get_flag_value( $assoc_args, 'git-origin-branch', '' );
 		if ( '' !== $origin && ! $bundled && $use_git ) {
@@ -255,11 +262,6 @@ class Command {
 		$this->mark_custom( $plugins, self::slugs( $assoc_args, 'plugin' ), 'plugin' );
 		$this->mark_custom( $themes, self::slugs( $assoc_args, 'theme' ), 'theme' );
 
-		$log      = function ( $message ) use ( $json ) {
-			if ( ! $json ) {
-				WP_CLI::log( $message );
-			}
-		};
 		$report   = (bool) Utils\get_flag_value( $assoc_args, 'report', true );
 		$progress = function ( $message ) use ( $json, $report ) {
 			if ( ! $json && $report ) {
@@ -431,15 +433,14 @@ class Command {
 			}
 			$writer->write( $writer->build( $core, $plugins, $themes ), $output );
 			$summary['blueprint'] = $output;
+			$kept->add_created( $site->relative( $output ), 'blueprint: written' );
 			$log( '' );
 			$log( 'Blueprint written to ' . $site->relative( $output ) . '.' );
 
 			if ( $ci ) {
 				$summary['pipeline'] = $ci->write();
 				foreach ( $summary['pipeline'] as $path => $state ) {
-					$written = 0 === strpos( $state, 'written' );
-					$reason  = 'pipeline: rebuilds from the blueprint and deploys (commit it)' . ( 'written' === $state ? '' : ' (replaced: git has the previous version)' );
-					$kept->add( $path, $written ? $reason : "pipeline: {$state}" );
+					$kept->add_created( $path, "pipeline: {$state}" );
 				}
 				$log( 'Pipeline (' . $assoc_args['git-provider'] . ') written: ' . implode( ', ', array_keys( $summary['pipeline'] ) ) . '.' );
 			}
@@ -476,9 +477,7 @@ class Command {
 			$info = $this->readme_info( $site, $core, $packages, $own, $ci, $assoc_args );
 			$repo = Repository::files( $own, $ci ? $ci->ci_file() : null, $is_dir, $info, $ignore );
 			foreach ( Repository::write( $site, $repo, Utils\get_flag_value( $assoc_args, 'overwrite-ci', false ) ) as $path => $state ) {
-				$written = 0 === strpos( $state, 'written' );
-				$reason  = 'repository: commit it' . ( 'written' === $state ? '' : ' (replaced: git has the previous version)' );
-				$kept->add( $path, $written ? $reason : "repository: {$state}" );
+				$kept->add_created( $path, "repository: {$state}" );
 			}
 
 			// Before --apply deletes the packages' folders: they are published from there.
@@ -496,11 +495,12 @@ class Command {
 		$this->warn_leftovers( $site, $json );
 		$summary['ignored'] = count( Inventory::leftovers() );
 		if ( $json ) {
-			Report::json( $packages, $kept->all(), $summary );
+			Report::json( $packages, $kept->all(), $summary, $kept->created() );
 			return;
 		}
 
 		if ( $report ) {
+			Report::created( $kept->created(), $in_bundle );
 			Report::kept( $kept->all(), $in_bundle );
 			WP_CLI::log( '' );
 		}
@@ -600,16 +600,22 @@ class Command {
 			WP_CLI::error( "No blueprint.json in {$root}: run it in the ejected repository (or give WP-CLI's --path)." );
 		}
 
-		$vendor = Utils\get_flag_value( $assoc_args, 'vendor-path', 'vendor' );
-		$result = array();
-		if ( Blueprint::migrate( $root . '/blueprint.json' ) ) {
-			$result['blueprint.json'] = 'written (removed meta: Playground requires meta.author)';
-		}
-		if ( is_file( $root . '/deploy/deployignore' ) && Pipeline::strip_legacy_header( $root . '/deploy/deployignore' ) ) {
-			$result['deploy/deployignore'] = 'written (removed the "generated" header; the rest is yours)';
+		$vendor  = Utils\get_flag_value( $assoc_args, 'vendor-path', 'vendor' );
+		$result  = array();
+		$changes = Blueprint::migrate( $root . '/blueprint.json' );
+		if ( $changes ) {
+			$result['blueprint.json'] = 'written (' . implode( '; ', $changes ) . ')';
 		}
 		$site = Site::from_root( $root );
 		Git::snapshot( $root );
+		// After the snapshot: the rename is not a pending change that blocks regenerating the other files.
+		$ignore = array_filter( array( Pipeline::migrate_ignore( $root ) ) );
+		if ( is_file( $root . '/' . Pipeline::IGNORE ) && Pipeline::strip_legacy_header( $root . '/' . Pipeline::IGNORE ) ) {
+			$ignore[] = 'removed the "generated" header; the rest is yours';
+		}
+		if ( $ignore ) {
+			$result[ Pipeline::IGNORE ] = 'written (' . implode( '; ', $ignore ) . ')';
+		}
 		$code     = Existing::code_paths( $root );
 		$packages = Existing::packages( $root, $code );
 		$ci       = new Pipeline(
@@ -630,7 +636,7 @@ class Command {
 		foreach ( $result as $path => $state ) {
 			WP_CLI::log( sprintf( '%-34s %s', $path, $state ) );
 		}
-		WP_CLI::success( 'Deploy files updated. deploy/config.yml and deploy/deployignore are yours and were not touched.' );
+		WP_CLI::success( 'Deploy files updated. deploy/config.yml and deploy/.deployignore are yours: their content was not touched.' );
 	}
 
 	/**
@@ -745,7 +751,7 @@ class Command {
 				$packer->zip_to( $package, $bundle->path( $relative ) );
 				$bundle->counted();
 				$zips[] = $relative;
-				$kept->add( $relative, "external package {$package->slug} {$package->version} (not in the wordpress.org directory)" );
+				$kept->add_created( $relative, "zip: external package {$package->slug} {$package->version} (not in the wordpress.org directory)" );
 				$in_bundle[ $relative ] = true;
 				$progress( "Packed {$package->label()} into {$relative}." );
 			}
@@ -753,20 +759,22 @@ class Command {
 
 		$blueprint = $writer->build( $core, $plugins, $themes, $before, $after );
 		$bundle->add_string( 'blueprint.json', Blueprint::json( $blueprint ) );
-		$is_dir = function ( $path ) use ( $site ) {
+		$kept->add_created( 'blueprint.json', 'blueprint: written' );
+		$in_bundle['blueprint.json'] = true;
+		$is_dir                      = function ( $path ) use ( $site ) {
 			return is_dir( $site->root . $path );
 		};
-		$info   = $this->readme_info( $site, $core, array_merge( array( $core ), array_values( $plugins ), array_values( $themes ) ), array_merge( $kept->code(), $after ), $ci, $assoc_args );
+		$info                        = $this->readme_info( $site, $core, array_merge( array( $core ), array_values( $plugins ), array_values( $themes ) ), array_merge( $kept->code(), $after ), $ci, $assoc_args );
 		foreach ( Repository::files( array_merge( $kept->code(), $after ), $ci ? $ci->ci_file() : null, $is_dir, $info ) as $path => $content ) {
 			$bundle->add_string( $path, $content );
-			$kept->add( $path, 'repository: commit it' );
+			$kept->add_created( $path, 'repository: written' );
 			$in_bundle[ $path ] = true;
 		}
 
 		if ( $ci ) {
 			$summary['pipeline'] = $ci->add_to( $bundle );
 			foreach ( array_keys( $summary['pipeline'] ) as $path ) {
-				$kept->add( $path, 'pipeline: rebuilds from the blueprint and deploys (commit it)' );
+				$kept->add_created( $path, 'pipeline: written' );
 				$in_bundle[ $path ] = true;
 			}
 		}
@@ -817,9 +825,9 @@ class Command {
 		$all_zips = array_merge( $zips['plugin'], $zips['theme'] );
 		if ( $all_zips ) {
 			$md = $packer->write_instructions( $site->content_dir, array_map( array( $site, 'relative' ), $all_zips ) );
-			$kept->add( $site->relative( $md ), 'instructions: publish the external packages with `vendor publish`' );
+			$kept->add_created( $site->relative( $md ), 'instructions: publish the external packages with `vendor publish`' );
 			foreach ( $all_zips as $file ) {
-				$kept->add( $site->relative( $file ), 'external package: publish it as its own branch and tag (see EJECT.md)' );
+				$kept->add_created( $site->relative( $file ), 'zip: external package, publish it as its own branch and tag (see EJECT.md)' );
 			}
 		}
 

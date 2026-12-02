@@ -7,7 +7,7 @@ use WP_CLI\Utils;
 
 /**
  * Writes the CI/CD that rebuilds the site from blueprint.json and deploys it
- * over SSH: deploy/deploy.php (WP-CLI `build` and `deploy`), deploy/deployignore,
+ * over SSH: deploy/deploy.php (WP-CLI `build` and `deploy`), deploy/.deployignore,
  * deploy/README.md and the provider's pipeline file.
  */
 class Pipeline {
@@ -45,7 +45,7 @@ class Pipeline {
 	}
 
 	/**
-	 * Drops the header an older version wrote at the top of a file the user owns (deploy/deployignore): the
+	 * Drops the header an older version wrote at the top of a file the user owns (deploy/.deployignore): the
 	 * rest of the file is theirs and stays.
 	 *
 	 * @return bool True when the file was changed.
@@ -101,8 +101,35 @@ class Pipeline {
 	/** Yours: written only when missing, never overwritten (not even with --overwrite-ci). */
 	const CONFIG = 'deploy/config.yml';
 
+	/** rsync exclude patterns: never built, deployed or deleted on the server. Yours, like the config. */
+	const IGNORE = 'deploy/.deployignore';
+
+	/** The name of deploy/.deployignore before 1.1.0. */
+	const LEGACY_IGNORE = 'deploy/deployignore';
+
 	/** Edited by the project, so written once like the config: a new run never overwrites them. */
-	const YOURS = array( 'deploy/config.yml', 'deploy/deployignore' );
+	const YOURS = array( self::CONFIG, self::IGNORE );
+
+	/**
+	 * Renames the deploy/deployignore of an earlier version to deploy/.deployignore; its content is
+	 * the project's and stays as is. When both exist nothing is touched (warning).
+	 *
+	 * @param string $root Repository (or site) root.
+	 * @return string What happened, '' when there was nothing to do.
+	 */
+	public static function migrate_ignore( $root ) {
+		$root   = rtrim( $root, '/' ) . '/';
+		$legacy = $root . self::LEGACY_IGNORE;
+		if ( ! is_file( $legacy ) ) {
+			return '';
+		}
+		if ( file_exists( $root . self::IGNORE ) ) {
+			WP_CLI::warning( self::LEGACY_IGNORE . ' is no longer read: merge what it has into ' . self::IGNORE . ' and delete it.' );
+			return '';
+		}
+		rename( $legacy, $root . self::IGNORE );
+		return 'renamed from ' . self::LEGACY_IGNORE;
+	}
 
 	public function __construct( Site $site, $provider, $branch, $delete, $vendor_path, $overwrite, $staging_branch = 'staging' ) {
 		$this->site           = $site;
@@ -168,11 +195,11 @@ class Pipeline {
 		);
 
 		return array(
-			'deploy/deploy.php'   => Utils\mustache_render( $templates . 'deploy-php.mustache', $data ),
-			self::CONFIG          => Utils\mustache_render( $templates . 'config-yml.mustache', $data ),
-			'deploy/deployignore' => $this->deployignore(),
-			'deploy/README.md'    => Utils\mustache_render( $templates . 'deploy-readme.mustache', $data ),
-			$target               => Utils\mustache_render( $templates . $template, $data ),
+			'deploy/deploy.php' => Utils\mustache_render( $templates . 'deploy-php.mustache', $data ),
+			self::CONFIG        => Utils\mustache_render( $templates . 'config-yml.mustache', $data ),
+			self::IGNORE        => $this->deployignore(),
+			'deploy/README.md'  => Utils\mustache_render( $templates . 'deploy-readme.mustache', $data ),
+			$target             => Utils\mustache_render( $templates . $template, $data ),
 		);
 	}
 

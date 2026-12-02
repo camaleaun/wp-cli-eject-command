@@ -127,11 +127,12 @@ class Bundle {
 			}
 			$zip->close();
 		} elseif ( Git::is_repo( $this->target ) ) {
-			// Into an existing repository: write over, delete nothing. deploy/config.yml is the project's.
+			// Into an existing repository: write over, delete nothing. deploy/config.yml and deploy/.deployignore are the project's.
 			self::check_target( $this->target );
+			Pipeline::migrate_ignore( $this->target );
 			foreach ( Inventory::files( $this->stage ) as $file ) {
 				$dest = $this->target . '/' . $file;
-				if ( 'deploy/config.yml' === $file && is_file( $dest ) ) {
+				if ( in_array( $file, Pipeline::YOURS, true ) && is_file( $dest ) ) {
 					continue;
 				}
 				if ( ! is_dir( dirname( $dest ) ) ) {

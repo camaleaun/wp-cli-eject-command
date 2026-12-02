@@ -11,7 +11,7 @@ Along the way it handles maintenance mode, backups, commands after the deploy an
 | `blueprint.json` | the site's code: core, plugins and themes at exact versions, plus the repository's own code |
 | `deploy/deploy.php` | the commands `build`, `deploy`, `full`, `maintenance`, `restore` and `vendor`. Do not edit it |
 | `deploy/config.yml` | **your settings.** Never overwritten |
-| `deploy/deployignore` | paths never built, deployed or deleted on the server. Yours: edit freely |
+| `deploy/.deployignore` | paths never built, deployed or deleted on the server. Yours: edit freely |
 | `{{{ci_file}}}` | the {{{provider_name}}} pipeline |
 
 ## Set it up
@@ -138,12 +138,12 @@ For an environment other than production, each variable is read with its prefix 
 
 | Mode | Deletes | Use it when |
 |---|---|---|
-| `mirror` | everything not in the build, except `deployignore` | the repository is the whole truth for the code |
+| `mirror` | everything not in the build, except `.deployignore` | the repository is the whole truth for the code |
 | `packages` | only inside each plugin, theme and core folder of the build | the server has plugins the repository does not |
 | `none` | nothing: only adds and updates | first deploys, or when unsure |
 
 `mirror` also deletes files that exist only on the server (search engine verification files, server
-mu-plugins, cache drop-ins). Add them to `deploy/deployignore` first.
+mu-plugins, cache drop-ins). Add them to `deploy/.deployignore` first.
 
 ### How files are copied: `deploy.strategy`
 
@@ -224,7 +224,7 @@ wp --require=deploy/deploy.php deploy status --env=production
 # Deployed to production: 0a28e39...   /   HEAD is deployed.  (or: 3 commit(s) behind HEAD.)
 ```
 
-### `deploy/deployignore`
+### `deploy/.deployignore`
 
 rsync patterns, from the WordPress root (`/wp-config.php`, `/wp-content/uploads/`) or anywhere (`*.log`). A matching
 path is not copied into the build, not deployed, and **not deleted on the server**, even with `mirror`.
@@ -252,4 +252,4 @@ touching your working tree. A published version never changes: publishing it aga
 | `A command was not found (127)` | install the tool it names (rsync, scp, tar, npx), or use `strategy: tarball` |
 | `Warning: no wp (WP-CLI) on the target` | `deploy.after` needs WP-CLI on the server; maintenance mode works without it |
 | the site stayed in maintenance | the deploy was killed: run `maintenance off --env=<env>`. WordPress also ends it after 10 minutes |
-| something on the server disappeared | it was not in `deployignore` and `deploy.delete` was `mirror`: add it there, or use `packages` |
+| something on the server disappeared | it was not in `.deployignore` and `deploy.delete` was `mirror`: add it there, or use `packages` |

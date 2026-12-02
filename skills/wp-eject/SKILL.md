@@ -65,7 +65,7 @@ Verification takes about 2–3 minutes for a site with ~30 packages.
    Ask before pushing. A regenerated file that git already tracks is replaced when the
    tree is clean; `--overwrite-ci` forces it.
 6. **Later:** `wp eject --update-deploy --git-provider=<p>` in the repository
-   regenerates the deploy files; `deploy/config.yml` and `deploy/deployignore` are never touched.
+   regenerates the deploy files; `deploy/config.yml` and `deploy/.deployignore` are never touched (a `deploy/deployignore` from before 1.1.0 is renamed to `deploy/.deployignore`, content kept).
 
 ## When a tool is missing
 
@@ -101,10 +101,11 @@ Downloads are cached in `~/.wp-cli/cache` (`--no-cache` to skip).
 | `Warning: … missing <file>` | wordpress.org ships it, the site lacks it | fine; the rebuild brings it back |
 | `files: N match the directory zip, M match WordPress X.Y's bundled copy` | a default theme whose files come from the directory zip and from the copy bundled with this or an older core (core updates never refresh an installed one); each file only needs one official copy | normal |
 | `not in the wordpress.org directory` → `source: external` | premium/private/host plugin | it will be zipped; check with the user it is not their own code (`--keep-plugins` if it is) |
-| **Not ejected** table | everything left in place and why (wp-config.php, mu-plugins, drop-ins, uploads, Studio files, pipeline files, custom packages) | read it to the user; review "not code WordPress loads" leftovers (backups, `upgrade/`) by hand |
+| **Created** table | the files wp eject wrote and their state: blueprint.json, repository files, pipeline files, zips of external packages | they are to be committed; `kept (yours)` means an existing config was left alone |
+| **Not ejected** table | everything of the site left in place and why (wp-config.php, mu-plugins, drop-ins, uploads, Studio files, custom and external packages) | read it to the user; review "not code WordPress loads" leftovers (backups, `upgrade/`) by hand |
 
 `--format=json` gives the same as JSON (`summary.errors`, `packages[]`,
-`not_ejected`) for scripts.
+`created`, `not_ejected`) for scripts.
 
 ## Undo, publish, list
 
@@ -183,7 +184,7 @@ and are regenerated on each run; other CI files are left alone unless
   never overwritten: edit it there, not in `deploy.php`.
 - `deploy/README.md`: the provider's variables, preview, modes, troubleshooting.
   Point the user to it.
-- `deploy/deployignore`: never deployed **and never deleted on the server**.
+- `deploy/.deployignore`: never deployed **and never deleted on the server**.
   `wp-config.php`, `.htaccess`, uploads, caches and Studio files are already listed.
 - CI: build on push and on PRs/MRs, deploy on pushes to `--git-deploy-branch` (default: the repository's default branch).
 
@@ -191,7 +192,7 @@ and are regenerated on each run; other CI files are left alone unless
 
 | Mode | Deletes on the server | Use when |
 |---|---|---|
-| `mirror` (default) | everything not in the build, except deployignore | the repo is the whole truth; **check deployignore covers every server-only path first** (root files like verification HTML, server-managed mu-plugins, cache drop-ins) |
+| `mirror` (default) | everything not in the build, except .deployignore | the repo is the whole truth; **check .deployignore covers every server-only path first** (root files like verification HTML, server-managed mu-plugins, cache drop-ins) |
 | `packages` | only inside each plugin/theme/core directory of the build | the server may have plugins the repo does not |
 | `none` | nothing | first deploys, or when unsure |
 
@@ -221,9 +222,15 @@ plugin host-cache-helper 1.4.10: not in the wordpress.org directory
 theme twentytwentythree 1.6: files: 20 match the directory zip, 2 match WordPress 7.0.8's bundled copy (…)
 Warning: plugin all-in-one-wp-migration 7.113: added storage/.htaccess (kept)
 
+Created (commit these)
+path                                         bundle  state
+blueprint.json                               yes     blueprint: written
+.gitignore                                   yes     repository: written
+deploy/deploy.php                            yes     pipeline: written
+vendor/plugins/host-cache-helper-1.4.10.zip  yes     zip: external package host-cache-helper 1.4.10 (…)
+
 Not ejected
 path                                   bundle  reason
-vendor/plugins/host-cache-helper-1.4.10.zip  yes  external package host-cache-helper 1.4.10 (…)
 wp-content/plugins/all-in-one-wp-migration (4 added file(s))  yes  not shipped by wordpress.org: kept, review them
 wp-config.php                          no      site configuration
 wp-content/db.php                      no      Studio SQLite drop-in: required for the local site to boot

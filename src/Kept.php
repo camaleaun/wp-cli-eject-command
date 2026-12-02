@@ -3,8 +3,10 @@
 namespace Camaleaun\Eject;
 
 /**
- * Everything the command leaves in place on purpose, with the reason. Printed
- * as "Not ejected" at the end of every run.
+ * Everything the command leaves in place on purpose, with the reason, printed
+ * as "Not ejected" at the end of every run; and, apart, the files the command
+ * itself writes (blueprint, repository and pipeline files, zips), printed as
+ * "Created".
  */
 class Kept {
 
@@ -33,6 +35,9 @@ class Kept {
 	/** @var array<string,bool> Relative paths that are the site's own code (they go into the bundle). */
 	private $code = array();
 
+	/** @var array<string,string> Files wp eject wrote: relative path => state. */
+	private $created = array();
+
 	/** @var Site */
 	private $site;
 
@@ -57,6 +62,18 @@ class Kept {
 		$paths = array_keys( $this->code );
 		sort( $paths );
 		return $paths;
+	}
+
+	/** A file wp eject wrote (or kept because it is yours): listed under "Created", not "Not ejected". */
+	public function add_created( $path, $state ) {
+		$this->created[ $path ] = $state;
+		unset( $this->items[ $path ], $this->code[ $path ] );
+	}
+
+	/** @return array<string,string> Relative path => state. */
+	public function created() {
+		ksort( $this->created );
+		return $this->created;
 	}
 
 	public function is_code( $path ) {

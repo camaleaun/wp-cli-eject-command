@@ -227,7 +227,7 @@ Feature: Eject a WordPress site into a blueprint
       """
     And the wp-content/mu-plugins/99-studio-loader.php file should exist
     And the STUDIO.md file should exist
-    And the deploy/deployignore file should not contain:
+    And the deploy/.deployignore file should not contain:
       """
       Studio
       """
@@ -262,7 +262,7 @@ Feature: Eject a WordPress site into a blueprint
       """
       <name>
       """
-    And the deploy/deployignore file should contain:
+    And the deploy/.deployignore file should contain:
       """
       /wp-config.php
       """
@@ -801,7 +801,7 @@ Feature: Eject a WordPress site into a blueprint
       added cache/state.json
       """
     And the out/wp-content/plugins/akismet/cache/state.json file should not exist
-    And the out/deploy/deployignore file should contain:
+    And the out/deploy/.deployignore file should contain:
       """
       /wp-content/plugins/akismet/cache/*
       """
@@ -858,6 +858,10 @@ Feature: Eject a WordPress site into a blueprint
       """
     And STDOUT should not contain:
       """
+      Created (commit these)
+      """
+    And STDOUT should not contain:
+      """
       verified	modified
       """
     And STDOUT should contain:
@@ -901,10 +905,10 @@ Feature: Eject a WordPress site into a blueprint
       README.md
       bitbucket-pipelines.yml
       blueprint.json
+      deploy/.deployignore
       deploy/README.md
       deploy/config.yml
       deploy/deploy.php
-      deploy/deployignore
       """
     And STDOUT should contain:
       """
@@ -1348,7 +1352,7 @@ Feature: Eject a WordPress site into a blueprint
       """
       wp eject
       """
-    And the deploy/deployignore file should contain:
+    And the deploy/.deployignore file should contain:
       """
       /.git-ftp.log
       """
@@ -1767,7 +1771,7 @@ Feature: Eject a WordPress site into a blueprint
       """
 
   @require-bin-git
-  Scenario: --update-deploy regenerates the deploy files of an ejected repository and keeps config.yml and deployignore
+  Scenario: --update-deploy regenerates the deploy files of an ejected repository and keeps config.yml and .deployignore
     Given an empty directory
     And WP files
     And a wp-content/plugins/wp-eject-behat-external/wp-eject-behat-external.php file:
@@ -1780,8 +1784,8 @@ Feature: Eject a WordPress site into a blueprint
       """
     And I try `wp eject --git-provider=github --bundle=repo`
     And the return code should be 0
-    And I run `printf '%s\n' '// tampered' >> repo/deploy/deploy.php && printf '%s\n' '# mine' >> repo/deploy/config.yml && printf '%s\n' '/mine' >> repo/deploy/deployignore`
-    And I run `php -r '$f = "repo/blueprint.json"; $d = json_decode(file_get_contents($f)); $d->meta = (object) array("title" => "Site code"); file_put_contents($f, json_encode($d, JSON_PRETTY_PRINT));'`
+    And I run `printf '%s\n' '// tampered' >> repo/deploy/deploy.php && printf '%s\n' '# mine' >> repo/deploy/config.yml && printf '%s\n' '/mine' >> repo/deploy/.deployignore`
+    And I run `php -r '$f = "repo/blueprint.json"; $d = json_decode(file_get_contents($f)); $d->meta = (object) array("title" => "Site code"); array_unshift($d->steps, (object) array("step" => "setSiteLanguage", "language" => "en")); file_put_contents($f, json_encode($d, JSON_PRETTY_PRINT));'`
 
     When I try `wp eject --update-deploy --git-provider=github --path=repo`
     And the return code should be 0
@@ -1796,6 +1800,14 @@ Feature: Eject a WordPress site into a blueprint
     And STDOUT should contain:
       """
       removed meta
+      """
+    And STDOUT should contain:
+      """
+      removed setSiteLanguage 'en'
+      """
+    And the repo/blueprint.json file should not contain:
+      """
+      setSiteLanguage
       """
 
     When I run `php -r 'echo implode(",", array_keys(json_decode(file_get_contents("repo/blueprint.json"), true)));'`
@@ -1820,10 +1832,87 @@ Feature: Eject a WordPress site into a blueprint
       # mine
       """
 
-    When I run `cat repo/deploy/deployignore`
+    When I run `cat repo/deploy/.deployignore`
     Then STDOUT should contain:
       """
       /mine
+      """
+
+  @require-bin-git
+  Scenario: --update-deploy renames the deploy/deployignore of an earlier version and keeps its content
+    Given an empty directory
+    And WP files
+    And I try `wp eject --git-provider=github --bundle=repo`
+    And the return code should be 0
+    And I run `git -C repo mv deploy/.deployignore deploy/deployignore && printf '%s\n' '/mine' >> repo/deploy/deployignore && git -C repo commit -qam 'Earlier version'`
+
+    When I try `wp eject --update-deploy --git-provider=github --path=repo`
+    And the return code should be 0
+    Then STDOUT should contain:
+      """
+      renamed from deploy/deployignore
+      """
+    And the repo/deploy/.deployignore file should contain:
+      """
+      /mine
+      """
+    And the repo/deploy/deployignore file should not exist
+
+  Scenario: A site language without a WordPress translation is treated as en_US
+    Given a WP install
+    And a wp-content/mu-plugins/site-language.php file:
+      """
+      <?php
+      // As WPLANG 'en' would.
+      add_filter( 'locale', 'wp_eject_behat_locale' );
+      function wp_eject_behat_locale() {
+          return 'en';
+      }
+      """
+
+    When I try `wp eject --no-bundle --no-ci --no-git --db`
+    And the return code should be 0
+    Then STDERR should contain:
+      """
+      WPLANG 'en'
+      """
+    And STDERR should contain:
+      """
+      treated as en_US
+      """
+    And the blueprint.json file should not contain:
+      """
+      setSiteLanguage
+      """
+
+  Scenario: The files wp eject writes are listed apart from what is not ejected
+    Given an empty directory
+    And WP files
+
+    When I try `wp eject --git-provider=github --no-git --bundle=repo`
+    And the return code should be 0
+    Then STDOUT should contain:
+      """
+      Created (commit these)
+      """
+    And STDOUT should match /\.gitignore\tyes\trepository: written/
+    And STDOUT should match /blueprint\.json\tyes\tblueprint: written/
+    And STDOUT should not contain:
+      """
+      repository: commit it
+      """
+
+    When I try `wp eject --git-provider=github --no-git --no-bundle --format=json`
+    And the return code should be 0
+    Then STDOUT should be JSON containing:
+      """
+      {"created":{"blueprint.json":"blueprint: written","deploy/.deployignore":"pipeline: written",".gitignore":"repository: written"}}
+      """
+
+    When I run `wp eject --git-provider=github --no-git --no-bundle --format=json > report.json; php -r '$r = json_decode(file_get_contents("report.json"), true); echo isset($r["not_ejected"][".gitignore"]) || isset($r["not_ejected"]["deploy/deploy.php"]) ? "mixed" : "apart";'`
+    Then STDOUT should be:
+      """
+      apart
       """
 
   Scenario: --update-deploy needs the blueprint of an ejected repository
@@ -2131,8 +2220,8 @@ Feature: Eject a WordPress site into a blueprint
     And WP files
     And I try `wp eject --git-provider=github --no-git --bundle=repo`
     And the return code should be 0
-    And I run `for f in repo/deploy/deployignore repo/.gitignore repo/deploy/deploy.php; do (printf '# Generated file: may be rewritten when the project is regenerated.\n#\n'; cat $f) > $f.new && mv $f.new $f; done`
-    And I run `echo '# mine' >> repo/deploy/deployignore`
+    And I run `for f in repo/deploy/.deployignore repo/.gitignore repo/deploy/deploy.php; do (printf '# Generated file: may be rewritten when the project is regenerated.\n#\n'; cat $f) > $f.new && mv $f.new $f; done`
+    And I run `echo '# mine' >> repo/deploy/.deployignore`
 
     When I try `wp eject --update-deploy --git-provider=github --path=repo`
     And the return code should be 0
@@ -2140,11 +2229,11 @@ Feature: Eject a WordPress site into a blueprint
       """
       removed the "generated" header
       """
-    And the repo/deploy/deployignore file should not contain:
+    And the repo/deploy/.deployignore file should not contain:
       """
       Generated file
       """
-    And the repo/deploy/deployignore file should contain:
+    And the repo/deploy/.deployignore file should contain:
       """
       # mine
       """

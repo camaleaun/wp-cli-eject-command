@@ -7,7 +7,8 @@ use WP_CLI\Utils;
 
 /**
  * Prints what was found. Modified files are errors, added and missing files
- * are warnings; everything left in place is listed under "Not ejected".
+ * are warnings; the files wp eject wrote are listed under "Created" and
+ * everything left in place under "Not ejected".
  */
 class Report {
 
@@ -62,6 +63,30 @@ class Report {
 	}
 
 	/**
+	 * The files wp eject wrote: commit them.
+	 *
+	 * @param array<string,string>    $created   Path => state.
+	 * @param array<string,bool>|null $in_bundle Paths that went into the bundle; null without a bundle.
+	 */
+	public static function created( array $created, $in_bundle = null ) {
+		if ( ! $created ) {
+			return;
+		}
+		WP_CLI::log( '' );
+		WP_CLI::log( WP_CLI::colorize( '%BCreated%n (commit these)' ) );
+		$rows = array();
+		foreach ( $created as $path => $state ) {
+			$row = array( 'path' => $path );
+			if ( null !== $in_bundle ) {
+				$row['bundle'] = isset( $in_bundle[ $path ] ) ? 'yes' : 'no';
+			}
+			$row['state'] = $state;
+			$rows[]       = $row;
+		}
+		Utils\format_items( 'table', $rows, null === $in_bundle ? array( 'path', 'state' ) : array( 'path', 'bundle', 'state' ) );
+	}
+
+	/**
 	 * @param array<string,string>    $kept      Path => reason.
 	 * @param array<string,bool>|null $in_bundle Paths that went into the bundle; null without a bundle.
 	 */
@@ -87,12 +112,14 @@ class Report {
 	 * Machine-readable version of everything.
 	 *
 	 * @param Package[]            $packages
-	 * @param array<string,string> $kept
+	 * @param array<string,string> $kept    Path => reason.
+	 * @param array<string,string> $created Path => state: the files wp eject wrote.
 	 */
-	public static function json( array $packages, array $kept, array $summary ) {
+	public static function json( array $packages, array $kept, array $summary, array $created = array() ) {
 		$out = array(
 			'summary'     => $summary,
 			'packages'    => array(),
+			'created'     => $created,
 			'not_ejected' => $kept,
 		);
 		foreach ( $packages as $package ) {

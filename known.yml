@@ -6,7 +6,7 @@
 #   modified: files that differ from wordpress.org but are not code changes. They
 #             count as verified (as if unmodified).
 #   added:    files a package writes at runtime. They are not warnings, not
-#             bundled, and listed in deploy/deployignore so a deploy never
+#             bundled, and listed in deploy/.deployignore so a deploy never
 #             deletes them on the server.
 #
 # Each entry matches one package:
